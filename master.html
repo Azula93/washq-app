@@ -573,22 +573,34 @@
 
     function verifyMasterLogin() {
       const key = document.getElementById('inputMasterKey').value.trim();
+      const errEl = document.getElementById('authErrorMsg');
       if (!key) return;
+      if (errEl) errEl.style.display = 'none';
 
       fetch('/api/licenses', { headers: authHeaders(key) })
-        .then(r => r.json())
-        .then(data => {
+        .then(async r => {
+          let data = null;
+          try { data = await r.json(); } catch (e) {}
+          return { status: r.status, data };
+        })
+        .then(({ status, data }) => {
           if (data && data.ok) {
             activeMasterKey = key;
             sessionStorage.setItem('washq_master_key', key);
             document.getElementById('modalAuthMaster').classList.remove('active');
             loadMasterData();
           } else {
-            document.getElementById('authErrorMsg').style.display = 'block';
+            if (errEl) {
+              errEl.textContent = (data && data.error) ? `${data.error} (HTTP ${status})` : `Error de acceso (HTTP ${status})`;
+              errEl.style.display = 'block';
+            }
           }
         })
         .catch(() => {
-          document.getElementById('authErrorMsg').style.display = 'block';
+          if (errEl) {
+            errEl.textContent = 'No se pudo conectar con /api/licenses.';
+            errEl.style.display = 'block';
+          }
         });
     }
 

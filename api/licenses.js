@@ -83,10 +83,12 @@ function saveLocalStore(data) {
 // CAPA DE ALMACENAMIENTO SUPABASE (PostgREST REST API SIN DEPENDENCIAS)
 // ============================================================================
 function getSupabaseConfig() {
-  const url = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const url = (process.env.SUPABASE_URL || process.env.supabase_url || '').trim().replace(/\/+$/, '');
   const key = (
     process.env.SUPABASE_SECRET_KEY ||
+    process.env.supabase_secret_key ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.supabase_service_role_key ||
     process.env.SUPABASE_KEY ||
     ''
   ).trim();
@@ -268,7 +270,8 @@ module.exports = async (req, res) => {
 
   const repo = createRepository();
   const isProduction = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
-  const masterSecret = process.env.MASTER_ADMIN_KEY || (isProduction ? '' : MASTER_KEY_DEV_FALLBACK);
+  const envMasterKey = (process.env.MASTER_ADMIN_KEY || process.env.master_admin_key || '').trim();
+  const masterSecret = envMasterKey || (isProduction ? '' : MASTER_KEY_DEV_FALLBACK);
 
   try {
     // 1. CONSULTA PÚBLICA / CLIENTE: Consulta de plan por código de sede (ej: ?tenant=CALI-01)
@@ -482,8 +485,7 @@ module.exports = async (req, res) => {
     console.error('[Licenses API] Error:', err);
     return res.status(500).json({
       ok: false,
-      error: 'Error comunicando con la base de datos de licencias.',
-      detail: isProduction ? undefined : err.message
+      error: `Error en base de datos (${repo.mode}): ${err.message || 'fallo interno'}`
     });
   }
 };
