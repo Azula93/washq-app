@@ -13,8 +13,9 @@
           }
         }
       } catch (e) {}
-      // Por defecto para clientes fundadores: Plan Élite completo
-      return PLAN_TIERS['elite'];
+      // Fail-closed por defecto: Express salvo sede fundadora CALI-01
+      const currentCode = activeTenant ? activeTenant.code : (tenantsRegistry[0] ? tenantsRegistry[0].code : '');
+      return currentCode === 'CALI-01' ? PLAN_TIERS['elite'] : PLAN_TIERS['express'];
     }
 
     function isMultiSedeEnabled() {
@@ -33,15 +34,26 @@
         if (resp.ok) {
           const data = await resp.json();
           if (data && data.ok) {
-            const planId = data.plan || 'elite';
+            const planId = (data.plan && PLAN_TIERS[data.plan]) ? data.plan : 'express';
+            const status = data.status || 'active';
             const currentPlan = getActivePlan();
 
             localStorage.setItem('washq_license_info', JSON.stringify({
               code: data.code || code,
               name: data.name || (activeTenant ? activeTenant.name : 'Autolavado'),
               plan: planId,
+              status: status,
               verifiedAt: data.verifiedAt || new Date().toISOString()
             }));
+
+            if (status === 'inactive') {
+              localStorage.removeItem('washq_active_session');
+              activeTenant = null;
+              appState.tenantId = null;
+              showAuthScreen();
+              showToast('Licencia suspendida o inactiva para la sede ' + code + '. Contacta a Kodiquett.', 'error', 6000);
+              return;
+            }
 
             renderAdminSedesList();
             renderLicenseInfo();
@@ -198,7 +210,7 @@
       }
     }
 
-    function submitTenantCode() {
+    async function submitTenantCode() {
       const input = document.getElementById('tenantCodeInput');
       const code = input ? input.value.trim().toUpperCase() : '';
       const errEl = document.getElementById('tenantCodeError');
@@ -211,15 +223,59 @@
         return;
       }
 
-      const tenant = tenantsRegistry.find(t => t.code.toUpperCase() === code || t.id.toUpperCase() === code);
+      let tenant = tenantsRegistry.find(t => t.code.toUpperCase() === code || t.id.toUpperCase() === code);
       if (tenant) {
         if (errEl) errEl.style.display = 'none';
         chooseTenantForLogin(tenant.id);
-      } else {
-        if (errEl) {
-          errEl.textContent = 'Código "' + code + '" no encontrado o inactivo. Verifica el código o crea una nueva sede.';
-          errEl.style.display = 'block';
+        return;
+      }
+
+      // Si no está en local, consultar a la API de licencias para aprovisionar sedes creadas en Master Console
+      try {
+        const resp = await fetch(`/api/licenses?tenant=${encodeURIComponent(code)}`);
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.ok && data.found) {
+            if (data.status === 'inactive') {
+              if (errEl) {
+                errEl.textContent = 'La sede "' + code + '" se encuentra suspendida o inactiva. Contacta a Kodiquett.';
+                errEl.style.display = 'block';
+              }
+              return;
+            }
+
+            tenant = {
+              id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+              code: data.code || code,
+              name: data.name || ('Autolavado ' + code),
+              city: data.city || 'Colombia',
+              address: data.city || 'Colombia',
+              phone: '',
+              ownerPhone: '',
+              active: true,
+              adminPin: '1234',
+              cajeroPin: '0000',
+              washType: 'mixto'
+            };
+            tenantsRegistry.push(tenant);
+            localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+            localStorage.setItem('washq_license_info', JSON.stringify({
+              code: tenant.code,
+              name: tenant.name,
+              plan: (data.plan && PLAN_TIERS[data.plan]) ? data.plan : 'express',
+              status: data.status || 'active',
+              verifiedAt: data.verifiedAt || new Date().toISOString()
+            }));
+            if (errEl) errEl.style.display = 'none';
+            chooseTenantForLogin(tenant.id);
+            return;
+          }
         }
+      } catch (e) {}
+
+      if (errEl) {
+        errEl.textContent = 'Código "' + code + '" no encontrado o inactivo. Verifica el código con Kodiquett.';
+        errEl.style.display = 'block';
       }
     }
 
@@ -295,8 +351,7 @@
         if (pinContainer) pinContainer.style.display = 'flex';
         if (pinLabel) pinLabel.textContent = 'Ingresa el PIN de seguridad de tu perfil';
         if (pinHint) {
-          if (roleId === 'admin') pinHint.textContent = 'PIN Demo: ' + (activeTenant ? activeTenant.adminPin || '1234' : '1234');
-          else pinHint.textContent = 'PIN Demo: ' + (activeTenant ? activeTenant.cajeroPin || '0000' : '0000');
+          pinHint.textContent = 'Ingresa tu PIN de 4 dígitos.';
         }
       }
 
@@ -320,25 +375,8 @@
 
     function updateOperarioPinHint() {
       const pinHint = document.getElementById('pinHintText');
-      const select = document.getElementById('authWasherSelect');
-      if (!pinHint || !select) return;
-
-      const washerId = select.value;
-      const tenantId = activeTenant ? activeTenant.id : 'cali-express';
-      const storageKey = getTenantStorageKey(tenantId);
-      let washers = [...DEFAULT_WASHERS];
-      try {
-        const saved = localStorage.getItem(storageKey) || (tenantId === 'cali-express' ? localStorage.getItem('washq_cali_db') : null);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.washers && parsed.washers.length > 0) washers = parsed.washers;
-        }
-      } catch (e) {}
-
-      const found = washers.find(w => w.id === washerId);
-      const wName = found ? found.name.split(' ')[0] : 'Operario';
-      const wPin = found ? (found.pin || '1111') : '1111';
-      pinHint.textContent = 'PIN Demo ' + wName + ': ' + wPin;
+      if (!pinHint) return;
+      pinHint.textContent = 'Ingresa tu PIN personal de 4 dígitos.';
     }
 
     function submitAuthLogin() {
@@ -451,6 +489,9 @@
       if (appShell) appShell.style.display = 'flex';
 
       setRole(role, washerId, washerName);
+      lastUserActivityTime = Date.now();
+      isScreenLocked = false;
+      startInactivityWatchdog();
     }
 
     
@@ -610,17 +651,17 @@
         item.innerHTML = `
           <div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <strong style="font-size: 0.88rem; color: var(--text-title);">${t.name}</strong>
-              <span style="font-family: var(--font-mono); font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: var(--bg-canvas); border: 1px solid var(--border-subtle); font-weight: 700;">${t.code}</span>
+              <strong style="font-size: 0.88rem; color: var(--text-title);">${escapeHtml(t.name)}</strong>
+              <span style="font-family: var(--font-mono); font-size: 0.72rem; padding: 2px 6px; border-radius: 4px; background: var(--bg-canvas); border: 1px solid var(--border-subtle); font-weight: 700;">${escapeHtml(t.code)}</span>
               ${typeBadge}
               ${isCurrent ? '<span style="font-size: 0.7rem; color: #059669; font-weight: 700; background: #ECFDF5; padding: 2px 6px; border-radius: 4px;">Sede Actual</span>' : ''}
             </div>
-            <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 3px;">${t.address || t.city || 'Colombia'}</p>
+            <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 3px;">${escapeHtml(t.address || t.city || 'Colombia')}</p>
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             ${!isCurrent ? `
-              <button type="button" class="btn-card-action" style="font-size: 0.75rem; padding: 4px 10px;" onclick="switchTenantDirect('${t.id}')">Cambiar a esta sede</button>
-              <button type="button" class="btn-card-action" style="font-size: 0.75rem; padding: 5px 8px; color: #DC2626; border-color: rgba(220,38,38,0.3); background: #FEF2F2;" onclick="deleteTenant('${t.id}')" title="Eliminar sede">
+              <button type="button" class="btn-card-action" style="font-size: 0.75rem; padding: 4px 10px;" onclick="switchTenantDirect('${escapeHtml(t.id)}')">Cambiar a esta sede</button>
+              <button type="button" class="btn-card-action" style="font-size: 0.75rem; padding: 5px 8px; color: #DC2626; border-color: rgba(220,38,38,0.3); background: #FEF2F2;" onclick="deleteTenant('${escapeHtml(t.id)}')" title="Eliminar sede">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
               </button>
             ` : '<span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">En uso</span>'}
@@ -668,11 +709,19 @@
     }
 
     function switchTenantDirect(targetTenantId) {
+      if (appState.currentRole !== 'admin') {
+        showToast('Solo el administrador puede cambiar de sede.', 'error');
+        return;
+      }
       const target = tenantsRegistry.find(t => t.id === targetTenantId);
       if (!target) return;
-      executeLoginSuccess(target, 'admin', null, null, true);
-      showToast('Cambiado a sede ' + target.name, 'info');
-      renderAllViews();
+      localStorage.removeItem('washq_active_session');
+      const authScreen = document.getElementById('authScreen');
+      const appShell = document.getElementById('appShell');
+      if (authScreen) authScreen.style.display = 'flex';
+      if (appShell) appShell.style.display = 'none';
+      chooseTenantForLogin(target.id);
+      showToast('Ingresa el PIN de acceso para la sede ' + target.name + '.', 'info');
     }
 
     // ==========================================================================
@@ -689,6 +738,11 @@
 
       if (!confirmed) return;
 
+      if (inactivityWatchdogInterval) {
+        clearInterval(inactivityWatchdogInterval);
+        inactivityWatchdogInterval = null;
+      }
+      isScreenLocked = false;
       localStorage.removeItem('washq_active_session');
       activeTenant = null;
       appState.tenantId = null;
@@ -716,6 +770,14 @@
     }
 
     function saveNewTenant() {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede registrar nuevas sedes.', 'error');
+        return;
+      }
+      if (!isMultiSedeEnabled()) {
+        showToast('Tu plan actual incluye 1 sola sede física. Para habilitar Multi-Sede adquiere Plan Élite.', 'warning');
+        return;
+      }
       const name = document.getElementById('newTenantName').value.trim();
       const city = document.getElementById('newTenantCity').value.trim() || 'Colombia';
       const address = document.getElementById('newTenantAddress').value.trim();
@@ -753,11 +815,47 @@
       closeModal('modalCreateTenant');
       alert('Sede "' + name + '" registrada con éxito.\nCódigo de ingreso: ' + code + '\nEspecialidad: ' + (washType === 'solo_motos' ? 'Exclusivo Motos' : 'Mixto'));
 
+      localStorage.removeItem('washq_active_session');
+      const authScreen = document.getElementById('authScreen');
+      const appShell = document.getElementById('appShell');
+      if (authScreen) authScreen.style.display = 'flex';
+      if (appShell) appShell.style.display = 'none';
       chooseTenantForLogin(newTenant.id);
+    }
+
+    function createDefaultAppState(tenant) {
+      const t = tenant || null;
+      return {
+        tenantId: t ? t.id : 'cali-express',
+        config: {
+          ...DEFAULT_CONFIG,
+          businessName: t && t.name ? t.name : DEFAULT_CONFIG.businessName,
+          address: t && (t.address || t.city) ? (t.address || t.city) : DEFAULT_CONFIG.address,
+          phone: t && t.phone !== undefined ? t.phone : DEFAULT_CONFIG.phone,
+          ownerPhone: t && t.ownerPhone !== undefined ? t.ownerPhone : DEFAULT_CONFIG.ownerPhone,
+          washType: t && t.washType ? t.washType : DEFAULT_CONFIG.washType
+        },
+        services: DEFAULT_SERVICES.map(s => ({ ...s })),
+        washers: DEFAULT_WASHERS.map(w => ({ ...w })),
+        paymentMethods: DEFAULT_PAYMENT_METHODS.map(pm => ({ ...pm })),
+        expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
+        roles: DEFAULT_ROLES.map(r => ({ ...r })),
+        currentRole: 'admin',
+        pendingRoleSwitch: null,
+        currentWasherId: null,
+        currentWasherName: null,
+        orders: [],
+        expenses: [],
+        nextTicketNumber: 1,
+        selectedVehicleType: (t && t.washType === 'solo_motos') ? 'moto' : 'carro',
+        selectedServiceId: null
+      };
     }
 
     function loadFromStorage(tenantId) {
       const tId = tenantId || (activeTenant ? activeTenant.id : (appState.tenantId || 'cali-express'));
+      const tenantObj = tenantsRegistry.find(t => t.id === tId) || activeTenant;
+      const freshBase = createDefaultAppState(tenantObj);
       try {
         const storageKey = getTenantStorageKey(tId);
         let saved = localStorage.getItem(storageKey);
@@ -765,16 +863,26 @@
           saved = localStorage.getItem('washq_cali_db');
         }
         if (saved) {
-          appState = { ...appState, ...JSON.parse(saved), tenantId: tId };
+          const parsed = JSON.parse(saved);
+          appState = {
+            ...freshBase,
+            ...parsed,
+            config: { ...freshBase.config, ...(parsed.config || {}) },
+            tenantId: tId
+          };
           if (!appState.expenseCategories || appState.expenseCategories.length === 0) {
             appState.expenseCategories = [...DEFAULT_EXPENSE_CATEGORIES];
           }
         } else {
-          seedInitialOrders();
+          appState = freshBase;
+          if (tId === 'cali-express') {
+            seedInitialOrders();
+          }
           saveToStorage();
         }
       } catch (e) {
         console.error('Error cargando storage:', e);
+        appState = freshBase;
       }
     }
 
@@ -782,12 +890,16 @@
       try {
         const tId = appState.tenantId || (activeTenant ? activeTenant.id : 'cali-express');
         const storageKey = getTenantStorageKey(tId);
-        localStorage.setItem(storageKey, JSON.stringify(appState));
+        const serialized = JSON.stringify(appState);
+        localStorage.setItem(storageKey, serialized);
         if (tId === 'cali-express') {
-          localStorage.setItem('washq_cali_db', JSON.stringify(appState));
+          try { localStorage.removeItem('washq_cali_db'); } catch (e) {}
         }
       } catch (e) {
         console.error('Error guardando storage:', e);
+        if (e && (e.name === 'QuotaExceededError' || e.code === 22)) {
+          showToast('Almacenamiento lleno: descarga una Copia de Seguridad en Ajustes y depura el historial antiguo.', 'error', 7000);
+        }
       }
     }
 
@@ -814,7 +926,7 @@
           status: 'entregado',
           phone: '3151234567',
           notes: 'Cuidado con retrovisor',
-          paymentMethod: 'Efectivo'
+          paymentMethod: 'pm_efectivo'
         },
         {
           id: 'ord_2',
@@ -833,7 +945,7 @@
           status: 'entregado',
           phone: '',
           notes: '',
-          paymentMethod: 'Nequi'
+          paymentMethod: 'pm_nequi'
         },
         {
           id: 'ord_3',
@@ -887,7 +999,7 @@
           commission: 10400,
           createdAt: now - oneDay - (2 * 3600 * 1000),
           status: 'entregado',
-          paymentMethod: 'Efectivo'
+          paymentMethod: 'pm_efectivo'
         },
         {
           id: 'ord_prev_2',
@@ -902,7 +1014,7 @@
           commission: 14000,
           createdAt: now - oneDay - (4 * 3600 * 1000),
           status: 'entregado',
-          paymentMethod: 'Daviplata'
+          paymentMethod: 'pm_daviplata'
         },
         {
           id: 'ord_prev_3',
@@ -917,7 +1029,7 @@
           commission: 4800,
           createdAt: now - oneDay - (6 * 3600 * 1000),
           status: 'entregado',
-          paymentMethod: 'Efectivo'
+          paymentMethod: 'pm_efectivo'
         },
         // Órdenes de días anteriores para cálculo semanal y mensual
         {
@@ -933,7 +1045,7 @@
           commission: 18000,
           createdAt: now - (3 * oneDay),
           status: 'entregado',
-          paymentMethod: 'Bancolombia'
+          paymentMethod: 'pm_transf'
         },
         {
           id: 'ord_hist_2',
@@ -948,7 +1060,7 @@
           commission: 24000,
           createdAt: now - (5 * oneDay),
           status: 'entregado',
-          paymentMethod: 'Efectivo'
+          paymentMethod: 'pm_efectivo'
         },
         {
           id: 'ord_hist_prevweek',
@@ -963,7 +1075,7 @@
           commission: 10400,
           createdAt: now - (10 * oneDay),
           status: 'entregado',
-          paymentMethod: 'Nequi'
+          paymentMethod: 'pm_nequi'
         }
       ];
 

@@ -11,7 +11,38 @@ const os = require('os');
 const { exec } = require('child_process');
 
 const PORT = 3050;
-const BASE_DIR = __dirname;
+const BASE_DIR = path.resolve(__dirname);
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MB límite anti-DoS
+
+function isLoopbackRequest(req) {
+  const addr = (req.socket && req.socket.remoteAddress) || '';
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function readJsonBody(req, res, onDone) {
+  let bodyData = '';
+  let size = 0;
+  let aborted = false;
+
+  req.on('data', chunk => {
+    if (aborted) return;
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      aborted = true;
+      res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'Payload demasiado grande (máx 1 MB).' }));
+      req.destroy();
+      return;
+    }
+    bodyData += chunk;
+  });
+
+  req.on('end', () => {
+    if (aborted) return;
+    try { req.body = bodyData ? JSON.parse(bodyData) : {}; } catch (e) { req.body = bodyData; }
+    onDone();
+  });
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -45,15 +76,21 @@ function wrapResponse(res) {
   };
   res.json = function (data) {
     this.writeHead(this.statusCode || 200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*'
+      'Content-Type': 'application/json; charset=utf-8'
     });
     this.end(JSON.stringify(data));
   };
 }
 
 const server = http.createServer((req, res) => {
-  let reqPath = req.url.split('?')[0];
+  let reqPath = (req.url || '/').split('?')[0];
+  try {
+    reqPath = decodeURIComponent(reqPath);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('400 Solicitud inválida');
+    return;
+  }
 
   // Enrutamiento API para Licencias (Idéntico a Vercel)
   if (reqPath.startsWith('/api/licenses')) {
@@ -62,13 +99,14 @@ const server = http.createServer((req, res) => {
     req.query = Object.fromEntries(parsedUrl.searchParams.entries());
     wrapResponse(res);
 
+    const isMasterAttempt = req.method === 'POST' || Boolean(req.headers.authorization) || Boolean(req.query.masterKey);
+    if (isMasterAttempt && !isLoopbackRequest(req) && process.env.WASHQ_ENABLE_LAN_MASTER !== 'true') {
+      res.status(403).json({ ok: false, error: 'Consola Master restringida a localhost en servidor local.' });
+      return;
+    }
+
     if (req.method === 'POST') {
-      let bodyData = '';
-      req.on('data', chunk => { bodyData += chunk; });
-      req.on('end', () => {
-        try { req.body = JSON.parse(bodyData); } catch (e) { req.body = bodyData; }
-        licensesHandler(req, res);
-      });
+      readJsonBody(req, res, () => licensesHandler(req, res));
       return;
     } else {
       licensesHandler(req, res);
@@ -83,12 +121,7 @@ const server = http.createServer((req, res) => {
     wrapResponse(res);
 
     if (req.method === 'POST') {
-      let bodyData = '';
-      req.on('data', chunk => { bodyData += chunk; });
-      req.on('end', () => {
-        try { req.body = JSON.parse(bodyData); } catch (e) { req.body = bodyData; }
-        activateHandler(req, res);
-      });
+      readJsonBody(req, res, () => activateHandler(req, res));
       return;
     } else {
       activateHandler(req, res);
@@ -100,7 +133,24 @@ const server = http.createServer((req, res) => {
     reqPath = '/index.html';
   }
 
-  const filePath = path.join(BASE_DIR, reqPath);
+  // Protección contra Path Traversal y acceso a archivos sensibles/ocultos
+  const relativePath = reqPath.replace(/^[/\\]+/, '');
+  const filePath = path.resolve(BASE_DIR, relativePath);
+  const normalizedRel = path.relative(BASE_DIR, filePath).replace(/\\/g, '/');
+  const isBlocked =
+    normalizedRel.startsWith('..') ||
+    path.isAbsolute(normalizedRel) ||
+    normalizedRel.split('/').some(seg => seg.startsWith('.')) ||
+    normalizedRel.toLowerCase().startsWith('data/') ||
+    normalizedRel.toLowerCase().startsWith('api/') ||
+    normalizedRel.toLowerCase() === 'servidor_local.js';
+
+  if (isBlocked) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Acceso denegado');
+    return;
+  }
+
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
@@ -114,10 +164,9 @@ const server = http.createServer((req, res) => {
         res.end('500 Error interno del servidor local');
       }
     } else {
-      res.writeHead(200, { 
+      res.writeHead(200, {
         'Content-Type': contentType,
-        'Cache-Control': 'no-cache',
-        'Access-Control-Allow-Origin': '*'
+        'Cache-Control': 'no-cache'
       });
       res.end(content);
     }

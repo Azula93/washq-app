@@ -4,6 +4,10 @@
  */
 
     function openEditOrderModal(orderId) {
+      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
+        showToast('Acceso restringido: no tienes permisos para editar órdenes.', 'error');
+        return;
+      }
       const order = appState.orders.find(o => o.id === orderId);
       if (!order) return;
 
@@ -74,17 +78,27 @@
       const wId = document.getElementById('editOrderWasherSelect').value;
       const washer = appState.washers.find(w => w.id === wId);
 
+      const price = Number(document.getElementById('editOrderPrice').value);
+      const commission = Number(document.getElementById('editOrderCommission').value);
+      if (!Number.isFinite(price) || price < 0 || !Number.isFinite(commission) || commission < 0) {
+        alert('El precio y la comisión deben ser valores numéricos iguales o mayores a 0.');
+        return;
+      }
+
       order.plate = plate;
       if (service) {
         order.serviceId = service.id;
         order.serviceName = service.name;
         order.vehicleType = service.type;
       }
-      order.price = Number(document.getElementById('editOrderPrice').value);
-      order.commission = Number(document.getElementById('editOrderCommission').value);
+      order.price = price;
+      order.commission = commission;
       order.washerId = washer ? washer.id : null;
       order.washerName = washer ? washer.name : null;
       order.status = document.getElementById('editOrderStatusSelect').value;
+      if (order.status === 'entregado' && !order.completedAt) {
+        order.completedAt = Date.now();
+      }
       order.paymentMethod = document.getElementById('editOrderPaymentMethodSelect').value || null;
       order.phone = document.getElementById('editOrderPhone').value.trim();
       order.notes = document.getElementById('editOrderNotes').value.trim();
@@ -101,6 +115,10 @@
     }
 
     async function deleteOrderById(orderId) {
+      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
+        showToast('Acceso restringido: no tienes permisos para eliminar órdenes.', 'error');
+        return;
+      }
       const order = appState.orders.find(o => o.id === orderId);
       if (!order) return;
       const confirmed = await showConfirmDialog({
@@ -120,6 +138,10 @@
 
 
     function openNewOrderModal() {
+      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
+        showToast('Acceso restringido: solo administrador o cajero pueden ingresar vehículos.', 'error');
+        return;
+      }
       const soloMotos = isSedeSoloMotos();
       const selector = document.getElementById('orderVehicleTypeSelector');
       if (selector) {
@@ -145,6 +167,16 @@
       const defaultType = soloMotos ? 'moto' : 'carro';
       selectVehicleType(defaultType);
       populateWashersDropdown();
+      const pmIntakeSelect = document.getElementById('orderPaymentMethodInput');
+      if (pmIntakeSelect) {
+        pmIntakeSelect.innerHTML = '<option value="">Cobrar al entregar vehículo (Pendiente)</option>';
+        (appState.paymentMethods || []).forEach(pm => {
+          const opt = document.createElement('option');
+          opt.value = pm.id;
+          opt.textContent = pm.name + ' (Cobrado de inmediato)';
+          pmIntakeSelect.appendChild(opt);
+        });
+      }
       document.getElementById('orderPlateInput').value = '';
       document.getElementById('orderPhoneInput').value = '';
       document.getElementById('orderNotesInput').value = '';
@@ -215,9 +247,13 @@
         commVal = Number(service.commVal || 0);
       }
 
+      const maxExistingTicket = (appState.orders || []).reduce((max, o) => Math.max(max, Number(o.ticketNumber) || 0), 0);
+      const nextTicket = Math.max(Number(appState.nextTicketNumber) || 1, maxExistingTicket + 1);
+      appState.nextTicketNumber = nextTicket + 1;
+
       const newOrder = {
         id: 'ord_' + Date.now(),
-        ticketNumber: appState.orders.length + 1,
+        ticketNumber: nextTicket,
         plate: plate,
         vehicleType: appState.selectedVehicleType,
         serviceId: service.id,

@@ -53,13 +53,9 @@
       const err = document.getElementById('roleOperarioPinError');
       if (err) err.style.display = 'none';
 
-      const select = document.getElementById('roleWasherSelect');
       const hint = document.getElementById('roleOperarioHintText');
-      if (select && hint) {
-        const washer = appState.washers.find(w => w.id === select.value);
-        if (washer) {
-          hint.textContent = 'PIN Demo de ' + washer.name.split(' ')[0] + ': ' + (washer.pin || '1111');
-        }
+      if (hint) {
+        hint.textContent = 'Ingresa tu PIN personal de 4 dígitos asignado.';
       }
       if (pinIn && typeof pinIn.focus === 'function') pinIn.focus();
     }
@@ -88,14 +84,18 @@
     }
 
     function verifyRolePin() {
-      const pin = document.getElementById('rolePinInput').value;
+      const pin = document.getElementById('rolePinInput').value.trim();
       const roleId = appState.pendingRoleSwitch;
       const role = appState.roles.find(r => r.id === roleId);
 
       let expectedPin = '1234';
-      if (role) expectedPin = role.pin;
-      else if (roleId === 'admin') expectedPin = '1234';
-      else if (roleId === 'cajero') expectedPin = '0000';
+      if (roleId === 'admin') {
+        expectedPin = (activeTenant && activeTenant.adminPin) ? activeTenant.adminPin : (role ? role.pin : '1234');
+      } else if (roleId === 'cajero') {
+        expectedPin = (activeTenant && activeTenant.cajeroPin) ? activeTenant.cajeroPin : (role ? role.pin : '0000');
+      } else if (role) {
+        expectedPin = role.pin;
+      }
 
       if (pin === expectedPin) {
         closeModal('modalRolePin');
@@ -135,6 +135,14 @@
       }
 
       applyRoleInterfaceRestrictions(roleId);
+      if (localStorage.getItem('washq_active_session') && activeTenant) {
+        localStorage.setItem('washq_active_session', JSON.stringify({
+          tenantId: activeTenant.id,
+          role: roleId,
+          washerId: appState.currentWasherId,
+          washerName: appState.currentWasherName
+        }));
+      }
       renderAllViews();
       saveToStorage();
     }

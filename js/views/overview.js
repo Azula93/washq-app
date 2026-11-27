@@ -29,24 +29,27 @@
         label = 'vs mes anterior';
       }
 
-      // Filtrar órdenes que se encuentran en el período actual y anterior
-      const currentOrders = appState.orders.filter(o => {
+      // Filtrar órdenes cobradas/entregadas en el período actual y anterior
+      const currentOrders = (appState.orders || []).filter(o => {
         const time = o.createdAt || 0;
-        return time >= currentStart && time <= currentEnd;
+        return isOrderCollected(o) && time >= currentStart && time <= currentEnd;
       });
 
-      const prevOrders = appState.orders.filter(o => {
+      const prevOrders = (appState.orders || []).filter(o => {
         const time = o.createdAt || 0;
-        return time >= prevStart && time <= prevEnd;
+        return isOrderCollected(o) && time >= prevStart && time <= prevEnd;
       });
 
-      const currentRevenue = currentOrders.reduce((sum, o) => sum + (o.price || 0), 0);
-      const prevRevenue = prevOrders.reduce((sum, o) => sum + (o.price || 0), 0);
-      const currentCommissions = currentOrders.reduce((sum, o) => sum + (o.commission || 0), 0);
+      const currentRevenue = currentOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+      const prevRevenue = prevOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+      const currentCommissions = currentOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
 
-      const currentExpenses = appState.expenses
-        .filter(e => (e.date || 0) >= currentStart && (e.date || 0) <= currentEnd)
-        .reduce((sum, e) => sum + (e.amount || 0), 0);
+      const currentExpenses = (appState.expenses || [])
+        .filter(e => {
+          const ts = getExpenseTimestamp(e);
+          return ts >= currentStart && ts <= currentEnd;
+        })
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
       let percentDiff = 0;
       let status = 'neutral';
@@ -155,16 +158,16 @@
             item.className = 'queue-item';
             item.innerHTML = `
               <div style="display:flex; align-items:center;">
-                <span class="colombian-plate">${o.plate}</span>
+                <span class="colombian-plate">${escapeHtml(o.plate)}</span>
                 <div class="vehicle-details">
-                  <span class="vehicle-service">${o.serviceName}</span>
-                  <span class="vehicle-washer">Operario: ${o.washerName || 'Por Asignar'}</span>
+                  <span class="vehicle-service">${escapeHtml(o.serviceName)}</span>
+                  <span class="vehicle-washer">Operario: ${escapeHtml(o.washerName || 'Por Asignar')}</span>
                 </div>
               </div>
               <div class="queue-right">
                 <span class="queue-price">${formatCOP(o.price)}</span>
                 <span class="queue-status-tag ${o.status === 'listo' ? 'tag-ready' : o.status === 'lavando' ? 'tag-washing' : 'tag-waiting'}">
-                  ${(o.status || '').toUpperCase()}
+                  ${escapeHtml((o.status || '').toUpperCase())}
                 </span>
               </div>
             `;
@@ -179,8 +182,8 @@
         treemap.innerHTML = '';
 
         const washerStats = (appState.washers || []).filter(w => w.active !== false).map(w => {
-          const washerOrdersToday = todayOrders.filter(o => o.washerId === w.id);
-          const washerTotalToday = washerOrdersToday.reduce((sum, o) => sum + (o.commission || 0), 0);
+          const washerOrdersToday = todayOrders.filter(o => o.washerId === w.id && isOrderCollected(o));
+          const washerTotalToday = washerOrdersToday.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
           return {
             id: w.id,
             name: w.name || 'Operario',
@@ -246,24 +249,17 @@
 
       if (paymentsSubtitleEl) paymentsSubtitleEl.textContent = periodSubtitleText;
 
-      // Filtrar órdenes válidas dentro del rango del período
+      // Filtrar órdenes cobradas dentro del rango del período
       const targetOrders = (appState.orders || []).filter(o => {
-        if (!o || !o.createdAt) return false;
+        if (!o || !o.createdAt || !isOrderCollected(o) || !o.paymentMethod) return false;
         return o.createdAt >= periodStartTs && o.createdAt <= nowTs;
       });
 
       // Calcular montos de cada medio de pago
       const pmStats = (appState.paymentMethods || []).map(pm => {
         const meta = getPaymentMethodMeta(pm);
-        const pmOrders = targetOrders.filter(o => {
-          if (!o.paymentMethod) return false;
-          const p = String(o.paymentMethod).toLowerCase();
-          return p === pm.id.toLowerCase() || 
-                 p === (pm.name || '').toLowerCase() || 
-                 p === pm.id.replace('pm_', '').toLowerCase() ||
-                 p.includes(meta.key);
-        });
-        const total = pmOrders.reduce((sum, o) => sum + (o.price || 0), 0);
+        const pmOrders = targetOrders.filter(o => matchesPaymentMethod(o.paymentMethod, pm));
+        const total = pmOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
         return {
           pm,
           meta,

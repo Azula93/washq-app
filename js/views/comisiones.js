@@ -30,9 +30,9 @@
           return;
         }
 
-        const myDeliveredOrders = appState.orders.filter(o => o.washerId === myProfile.id && o.status === 'entregado');
+        const myDeliveredOrders = appState.orders.filter(o => o.washerId === myProfile.id && o.status === 'entregado' && !o.commissionSettledAt);
         const myActiveOrders = appState.orders.filter(o => o.washerId === myProfile.id && (o.status === 'lavando' || o.status === 'espera'));
-        const myTotalCommission = myDeliveredOrders.reduce((sum, o) => sum + (o.commission || 0), 0);
+        const myTotalCommission = myDeliveredOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
 
         const card = document.createElement('div');
         card.className = 'washer-profile-card';
@@ -115,25 +115,25 @@
       if (btnNewWasher) btnNewWasher.style.display = appState.currentRole === 'admin' ? 'inline-flex' : 'none';
 
       appState.washers.forEach(w => {
-        const washerOrders = appState.orders.filter(o => o.washerId === w.id);
-        const totalComm = washerOrders.reduce((sum, o) => sum + (o.commission || 0), 0);
+        const washerOrders = appState.orders.filter(o => o.washerId === w.id && o.status === 'entregado' && !o.commissionSettledAt);
+        const totalComm = washerOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
 
         const card = document.createElement('div');
         card.className = 'washer-profile-card';
         card.innerHTML = `
           <div class="washer-card-top">
             <div style="display:flex; align-items:center; gap:12px;">
-              <div class="washer-avatar-large">${w.name.charAt(0)}</div>
+              <div class="washer-avatar-large">${escapeHtml((w.name || '?').charAt(0))}</div>
               <div>
-                <strong style="font-size: 0.95rem;">${w.name}</strong>
-                <p style="font-size: 0.75rem; color: var(--text-muted);">${w.phone || 'Sin celular'}</p>
+                <strong style="font-size: 0.95rem;">${escapeHtml(w.name)}</strong>
+                <p style="font-size: 0.75rem; color: var(--text-muted);">${escapeHtml(w.phone || 'Sin celular')}</p>
               </div>
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
               <span class="washer-status-pill" style="${w.active ? '' : 'background:#F1F5F9; color:#64748B;'}">${w.active ? 'Activo' : 'Inactivo'}</span>
               ${appState.currentRole === 'admin' ? `
-                <button class="btn-admin-icon" title="Editar Operario" onclick="openEditWasherModal('${w.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
-                <button class="btn-admin-icon danger" title="Eliminar Operario" onclick="deleteWasher('${w.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                <button class="btn-admin-icon" title="Editar Operario" onclick="openEditWasherModal('${escapeHtml(w.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+                <button class="btn-admin-icon danger" title="Eliminar Operario" onclick="deleteWasher('${escapeHtml(w.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
               ` : ''}
             </div>
           </div>
@@ -143,28 +143,34 @@
               <div class="table-num">${washerOrders.length}</div>
             </div>
             <div>
-              <span class="caja-stat-label">Comisión Total</span>
+              <span class="caja-stat-label">Comisión Pendiente</span>
               <div class="table-num" style="color: var(--accent-primary);">${formatCOP(totalComm)}</div>
             </div>
           </div>
           <div style="display: flex; gap: 8px;">
-            <button class="btn-card-action" style="flex: 1;" onclick="settleWasherCommission('${w.id}', '${w.name}', ${totalComm})">
+            <button class="btn-card-action btn-settle-washer" style="flex: 1;">
               Pagar Liquidación
             </button>
             ${appState.currentRole === 'admin' ? `
-              <button class="btn-card-action" onclick="toggleWasherActive('${w.id}')">
+              <button class="btn-card-action" onclick="toggleWasherActive('${escapeHtml(w.id)}')">
                 ${w.active ? 'Pausar' : 'Reactivar'}
               </button>
             ` : ''}
           </div>
         `;
+        card.querySelector('.btn-settle-washer').addEventListener('click', () => settleWasherCommission(w.id, w.name, totalComm));
         grid.appendChild(card);
       });
     }
 
     function openNewWasherModal() {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
+      if (appState.currentRole !== 'admin') {
         alert('Acceso restringido: solo el administrador puede registrar operarios.');
+        return;
+      }
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxWashers: 999, name: 'WashQ' };
+      if ((appState.washers || []).length >= (plan.maxWashers || 999)) {
+        showToast(`Tu ${plan.name} permite máximo ${plan.maxWashers} operarios. Actualiza tu plan con Kodiquett.`, 'warning');
         return;
       }
       document.getElementById('washerEditId').value = '';
@@ -178,8 +184,8 @@
     }
 
     function openEditWasherModal(wId) {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
-        alert('Acceso restringido: no tienes permisos para editar operarios.');
+      if (appState.currentRole !== 'admin') {
+        alert('Acceso restringido: solo el administrador puede editar operarios.');
         return;
       }
       const washer = appState.washers.find(w => w.id === wId);
@@ -196,8 +202,8 @@
     }
 
     function saveWasher() {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
-        alert('Acceso restringido: no tienes permisos para crear o modificar operarios.');
+      if (appState.currentRole !== 'admin') {
+        alert('Acceso restringido: solo el administrador puede crear o modificar operarios.');
         return;
       }
       const editId = document.getElementById('washerEditId').value;
@@ -225,6 +231,11 @@
           washer.active = active;
         }
       } else {
+        const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxWashers: 999, name: 'WashQ' };
+        if ((appState.washers || []).length >= (plan.maxWashers || 999)) {
+          showToast(`Tu ${plan.name} permite máximo ${plan.maxWashers} operarios.`, 'warning');
+          return;
+        }
         appState.washers.push({
           id: 'w_' + Date.now(),
           name: name,
@@ -240,8 +251,8 @@
     }
 
     async function deleteWasher(wId) {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
-        showToast('Acceso restringido: no tienes permisos para eliminar operarios.', 'error');
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede eliminar operarios.', 'error');
         return;
       }
       const washer = appState.washers.find(w => w.id === wId);
@@ -262,7 +273,7 @@
     }
 
     function deleteWasherFromModal() {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') return;
+      if (appState.currentRole !== 'admin') return;
       const wId = document.getElementById('washerEditId').value;
       if (wId) {
         deleteWasher(wId);
@@ -271,7 +282,7 @@
     }
 
     function toggleWasherActive(wId) {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') return;
+      if (appState.currentRole !== 'admin') return;
       const washer = appState.washers.find(w => w.id === wId);
       if (washer) {
         washer.active = !washer.active;
@@ -291,13 +302,21 @@
       }
       const confirmed = await showConfirmDialog({
         title: '¿Confirmar liquidación?',
-        message: 'Se registrará el desembolso de ' + formatCOP(amount) + ' a ' + name + ' como pago completado.',
+        message: 'Se registrará el desembolso de ' + formatCOP(amount) + ' a ' + name + ' y se marcarán sus órdenes entregadas como liquidadas.',
         confirmText: 'Confirmar Liquidación',
         cancelText: 'Cancelar',
         type: 'primary'
       });
       if (confirmed) {
-        showToast('Liquidación de ' + formatCOP(amount) + ' pagada exitosamente a ' + name + '.', 'success');
+        const settledAt = Date.now();
+        appState.orders.forEach(o => {
+          if (o.washerId === wId && o.status === 'entregado' && !o.commissionSettledAt) {
+            o.commissionSettledAt = settledAt;
+          }
+        });
+        saveToStorage();
+        renderAllViews();
+        showToast('Liquidación de ' + formatCOP(amount) + ' pagada y registrada para ' + name + '.', 'success');
       }
     }
 

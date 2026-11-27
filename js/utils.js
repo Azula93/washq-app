@@ -7,6 +7,15 @@
       return '$ ' + Number(num || 0).toLocaleString('es-CO');
     }
 
+    function escapeHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     // Inicialización
 
     // SISTEMA UNIFICADO DE NOTIFICACIONES (TOASTS) Y MODAL DE CONFIRMACIÓN
@@ -119,9 +128,11 @@
 
       toast.innerHTML = `
         <div class="toast-icon-badge">${iconSvg}</div>
-        <div class="toast-msg-text">${message}</div>
+        <div class="toast-msg-text"></div>
         <button type="button" class="toast-close-btn" onclick="this.parentElement.remove()" title="Cerrar">&times;</button>
       `;
+      const msgNode = toast.querySelector('.toast-msg-text');
+      if (msgNode) msgNode.textContent = String(message == null ? '' : message);
 
       container.appendChild(toast);
 
@@ -162,20 +173,63 @@
              d.getDate() === now.getDate();
     }
 
+    function getExpenseTimestamp(e) {
+      if (!e) return 0;
+      if (typeof e.date === 'number' && Number.isFinite(e.date)) {
+        return e.date;
+      }
+      if (typeof e.date === 'string' && e.date.includes('-')) {
+        const parts = e.date.split('-').map(Number);
+        if (parts.length === 3 && parts.every(Number.isFinite)) {
+          return new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+        }
+      }
+      if (e.createdAt) {
+        const ts = new Date(e.createdAt).getTime();
+        return Number.isFinite(ts) ? ts : 0;
+      }
+      return 0;
+    }
+
     function isExpenseToday(e) {
       if (!e) return false;
       const now = new Date();
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      if (e.date && typeof e.date === 'string' && e.date.includes('-')) {
+      if (typeof e.date === 'string' && e.date.includes('-')) {
         return e.date === todayStr;
       }
-      if (e.createdAt) {
-        const d = new Date(e.createdAt);
-        return d.getFullYear() === now.getFullYear() &&
-               d.getMonth() === now.getMonth() &&
-               d.getDate() === now.getDate();
-      }
+      const ts = getExpenseTimestamp(e);
+      if (!ts) return false;
+      const d = new Date(ts);
+      return d.getFullYear() === now.getFullYear() &&
+             d.getMonth() === now.getMonth() &&
+             d.getDate() === now.getDate();
+    }
+
+    function isOrderCollected(o) {
+      if (!o) return false;
+      return o.status === 'entregado' || Boolean(o.paymentMethod);
+    }
+
+    function matchesPaymentMethod(orderPm, pm) {
+      if (!orderPm || !pm) return false;
+      const meta = getPaymentMethodMeta(pm);
+      const p = String(orderPm).toLowerCase().trim();
+      const id = String(pm.id || '').toLowerCase();
+      const name = String(pm.name || '').toLowerCase();
+      const shortId = id.replace(/^pm_/, '');
+      if (p === id || p === name || (shortId && p === shortId)) return true;
+      if (meta.key !== 'otro' && p.includes(meta.key)) return true;
       return false;
+    }
+
+    function resolvePaymentMethodName(rawPm) {
+      if (!rawPm) return 'Pendiente';
+      const methods = (typeof appState !== 'undefined' && Array.isArray(appState.paymentMethods))
+        ? appState.paymentMethods
+        : [];
+      const found = methods.find(pm => matchesPaymentMethod(rawPm, pm));
+      return found ? found.name : String(rawPm);
     }
 
     function getPaymentMethodMeta(pm) {

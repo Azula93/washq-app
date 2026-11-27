@@ -7,6 +7,9 @@
       window.addEventListener('keydown', (e) => {
         if (e.key === 'F2') {
           e.preventDefault();
+          const shell = document.getElementById('appShell');
+          const isOperario = appState.currentRole === 'operario' || appState.currentRole === 'lavador';
+          if (!shell || shell.style.display === 'none' || isScreenLocked || isOperario) return;
           openNewOrderModal();
         }
         if (e.key === 'Escape') {
@@ -189,8 +192,10 @@
               if (newWorker) {
                 newWorker.addEventListener('statechange', () => {
                   if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                    console.log('[WashQ] Nueva versión instalada. Recargando...');
-                    window.location.reload();
+                    console.log('[WashQ] Nueva versión instalada y lista para aplicar.');
+                    if (typeof showToast === 'function') {
+                      showToast('Nueva versión de WashQ lista. Recarga la app cuando termines tu operación actual.', 'info', 7000);
+                    }
                   }
                 });
               }
@@ -200,14 +205,6 @@
             console.log('Aviso: Service Worker no activo (común en modo file:// local):', err);
             updatePwaSyncStatus();
           });
-
-        let refreshing = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (!refreshing) {
-            refreshing = true;
-            window.location.reload();
-          }
-        });
       }
     }
 

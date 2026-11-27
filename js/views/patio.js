@@ -111,22 +111,22 @@
 
       card.innerHTML = `
         <div class="card-row-top">
-          <span class="colombian-plate">${order.plate}</span>
+          <span class="colombian-plate">${escapeHtml(order.plate)}</span>
           <div class="card-top-admin-tools">
             ${isAssignedToMe ? `
               <span style="background:var(--accent-subtle); color:var(--accent-primary); font-size:0.68rem; font-weight:800; padding:2px 7px; border-radius:var(--radius-pill); border:1px solid var(--accent-border);">⭐ Asignado a Ti</span>
             ` : ''}
-            <span class="card-meta-type">${order.vehicleType}</span>
+            <span class="card-meta-type">${escapeHtml(order.vehicleType)}</span>
             ${!isOperario ? `
-              <button class="btn-admin-icon" title="Editar orden" onclick="openEditOrderModal('${order.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
-              <button class="btn-admin-icon danger" title="Eliminar orden" onclick="deleteOrderById('${order.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+              <button class="btn-admin-icon" title="Editar orden" onclick="openEditOrderModal('${escapeHtml(order.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+              <button class="btn-admin-icon danger" title="Eliminar orden" onclick="deleteOrderById('${escapeHtml(order.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
             ` : ''}
           </div>
         </div>
-        <div class="card-service-name">${order.serviceName}</div>
+        <div class="card-service-name">${escapeHtml(order.serviceName)}</div>
         <div class="card-washer-info">
           <span style="display:inline-flex; vertical-align:middle; margin-right:4px;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></span>
-          <span style="${isAssignedToMe ? 'font-weight:700; color:var(--accent-primary);' : ''}">${isAssignedToMe ? 'Asignado a Ti' : (order.washerName || 'Sin asignar')}</span>
+          <span style="${isAssignedToMe ? 'font-weight:700; color:var(--accent-primary);' : ''}">${isAssignedToMe ? 'Asignado a Ti' : escapeHtml(order.washerName || 'Sin asignar')}</span>
         </div>
         <div class="card-timer-row">
           <span class="timer-badge ${isDelayed ? 'timer-delayed' : ''}">

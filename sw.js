@@ -60,7 +60,9 @@ if (isLocalhost) {
     event.waitUntil(
       caches.open(CACHE_NAME).then((cache) => {
         console.log('⚡ [WashQ PWA] Precargando núcleo modular ' + CACHE_NAME);
-        return cache.addAll(CORE_ASSETS);
+        return Promise.allSettled(
+          CORE_ASSETS.map((url) => cache.add(url).catch((err) => console.warn('[WashQ PWA] No se pudo precargar:', url, err)))
+        );
       }).then(() => self.skipWaiting())
     );
   });
@@ -121,7 +123,7 @@ if (isLocalhost) {
             }
           });
           return networkResponse;
-        }).catch(() => caches.match('/') || caches.match('/index.html'));
+        }).catch(() => caches.match('/').then((r) => r || caches.match('/index.html')));
       })
     );
   });

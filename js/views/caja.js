@@ -4,13 +4,13 @@
  */
 
     function renderCaja() {
-      // Filtrar estrictamente la jornada de HOY para el cuadre diario
-      const todayOrders = (appState.orders || []).filter(isOrderToday);
+      // Filtrar estrictamente órdenes cobradas/entregadas y gastos de la jornada de HOY
+      const todayCollectedOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
       const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
 
-      const totalIngresos = todayOrders.reduce((sum, o) => sum + (o.price || 0), 0);
-      const totalComisiones = todayOrders.reduce((sum, o) => sum + (o.commission || 0), 0);
-      const totalGastos = todayExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
+      const totalIngresos = todayCollectedOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+      const totalComisiones = todayCollectedOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
+      const totalGastos = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
       const neto = totalIngresos - totalComisiones - totalGastos;
 
       document.getElementById('cajaTotalIngresos').textContent = formatCOP(totalIngresos);
@@ -21,19 +21,13 @@
       const pmContainer = document.getElementById('cajaPaymentMethodsBreakdown');
       if (pmContainer) {
         pmContainer.innerHTML = '';
-        const grandTotal = todayOrders.reduce((sum, o) => sum + (o.price || 0), 0);
+        const paidTodayOrders = todayCollectedOrders.filter(o => Boolean(o.paymentMethod));
+        const grandTotal = paidTodayOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
 
         (appState.paymentMethods || []).forEach(pm => {
           const meta = getPaymentMethodMeta(pm);
-          const pmOrders = todayOrders.filter(o => {
-            if (!o.paymentMethod) return false;
-            const p = String(o.paymentMethod).toLowerCase();
-            return p === pm.id.toLowerCase() || 
-                   p === (pm.name || '').toLowerCase() || 
-                   p === pm.id.replace('pm_', '').toLowerCase() ||
-                   p.includes(meta.key);
-          });
-          const total = pmOrders.reduce((sum, o) => sum + (o.price || 0), 0);
+          const pmOrders = paidTodayOrders.filter(o => matchesPaymentMethod(o.paymentMethod, pm));
+          const total = pmOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
           const pct = grandTotal > 0 ? ((total / grandTotal) * 100).toFixed(0) : 0;
 
           const row = document.createElement('div');
@@ -61,12 +55,12 @@
         todayExpenses.forEach(e => {
           const tr = document.createElement('tr');
           tr.innerHTML = `
-            <td><strong>${e.desc}</strong></td>
-            <td><span class="queue-status-tag tag-waiting">${e.category}</span></td>
+            <td><strong>${escapeHtml(e.desc)}</strong></td>
+            <td><span class="queue-status-tag tag-waiting">${escapeHtml(e.category)}</span></td>
             <td class="table-num" style="color: var(--status-danger); font-weight: 700;">-${formatCOP(e.amount)}</td>
             <td style="text-align: right;">
-              <button class="btn-admin-icon" title="Editar gasto" onclick="openEditExpenseModal('${e.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
-              <button class="btn-admin-icon danger" title="Eliminar gasto" onclick="deleteExpense('${e.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+              <button class="btn-admin-icon" title="Editar gasto" onclick="openEditExpenseModal('${escapeHtml(e.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+              <button class="btn-admin-icon danger" title="Eliminar gasto" onclick="deleteExpense('${escapeHtml(e.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
             </td>
           `;
           expensesBody.appendChild(tr);
@@ -115,8 +109,8 @@
       const cat = document.getElementById('expenseCategory').value;
       const amt = Number(document.getElementById('expenseAmount').value);
 
-      if (!desc || !amt) {
-        alert('Complete la descripción y el monto');
+      if (!desc || !Number.isFinite(amt) || amt <= 0) {
+        alert('Complete la descripción y un monto válido mayor a 0.');
         return;
       }
 
@@ -179,12 +173,14 @@
         const count = appState.expenses.filter(e => e.category === cat).length;
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><strong>${cat}</strong> <small style="color:var(--text-muted);">(${count} gastos asociados)</small></td>
+          <td><strong>${escapeHtml(cat)}</strong> <small style="color:var(--text-muted);">(${count} gastos asociados)</small></td>
           <td style="text-align: right;">
-            <button class="btn-admin-icon" onclick="promptEditCategory('${cat}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
-            <button class="btn-admin-icon danger" onclick="deleteCategory('${cat}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+            <button class="btn-admin-icon btn-cat-edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+            <button class="btn-admin-icon danger btn-cat-del"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
           </td>
         `;
+        tr.querySelector('.btn-cat-edit').addEventListener('click', () => promptEditCategory(cat));
+        tr.querySelector('.btn-cat-del').addEventListener('click', () => deleteCategory(cat));
         tbody.appendChild(tr);
       });
     }
@@ -265,19 +261,23 @@
         pill.style.gap = '6px';
         pill.style.padding = '4px 8px';
         pill.innerHTML = `
-          <span>${cat}</span>
-          <button style="border:none;background:transparent;cursor:pointer;color:var(--text-muted);" onclick="deleteCategory('${cat}')">&times;</button>
+          <span>${escapeHtml(cat)}</span>
+          <button style="border:none;background:transparent;cursor:pointer;color:var(--text-muted);">&times;</button>
         `;
+        pill.querySelector('button').addEventListener('click', () => deleteCategory(cat));
         container.appendChild(pill);
       });
     }
 
     function exportCajaReportExcel() {
+      const todayOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
+      const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
+
       if (typeof XLSX !== 'undefined') {
         const fechaHoy = new Date().toISOString().slice(0, 10);
 
-        // 1. Hoja de Ingresos por Servicios
-        const ingresosRows = appState.orders.map(o => {
+        // 1. Hoja de Ingresos por Servicios (Jornada de HOY)
+        const ingresosRows = todayOrders.map(o => {
           const d = o.createdAt ? new Date(o.createdAt) : new Date();
           return {
             'Ticket': o.ticketNumber || '',
@@ -288,21 +288,21 @@
             'Operario': o.washerName || 'Sin asignar',
             'Monto (COP)': Number(o.price) || 0,
             'Comisión (COP)': Number(o.commission) || 0,
-            'Método de Pago': o.paymentMethod || 'Pendiente'
+            'Método de Pago': resolvePaymentMethodName(o.paymentMethod)
           };
         });
 
-        // 2. Hoja de Gastos
-        const gastosRows = (appState.expenses || []).map(e => ({
+        // 2. Hoja de Gastos (Jornada de HOY)
+        const gastosRows = todayExpenses.map(e => ({
           'Concepto': e.desc || e.concept || '',
           'Categoría': e.category || 'General',
           'Monto (COP)': Number(e.amount) || 0
         }));
 
-        // 3. Resumen Ejecutivo de Caja
-        const totalIngresos = appState.orders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
-        const totalComisiones = appState.orders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
-        const totalGastos = (appState.expenses || []).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        // 3. Resumen Ejecutivo de Caja (Jornada de HOY)
+        const totalIngresos = todayOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+        const totalComisiones = todayOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
+        const totalGastos = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
         const balanceNeto = totalIngresos - totalComisiones - totalGastos;
 
         const resumenRows = [
@@ -357,11 +357,13 @@
     }
 
     function exportCajaReportCSVFallback() {
+      const todayOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
+      const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
       let csv = 'Tipo;Concepto / Placa;Monto COP;Metodo / Categoria\n';
-      appState.orders.forEach(o => {
-        csv += `Ingreso;"${o.plate} - ${o.serviceName}";${o.price};${o.paymentMethod || 'Pendiente'}\n`;
+      todayOrders.forEach(o => {
+        csv += `Ingreso;"${o.plate} - ${o.serviceName}";${o.price};${resolvePaymentMethodName(o.paymentMethod)}\n`;
       });
-      (appState.expenses || []).forEach(e => {
+      todayExpenses.forEach(e => {
         csv += `Gasto;"${e.desc || e.concept || ''}";-${e.amount};${e.category}\n`;
       });
       downloadCSV(csv, 'Cuadre_Caja_WashQ.csv');
@@ -380,37 +382,42 @@
       const todayStr = new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
       const timeStr = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
 
-      const totalVehiculos = appState.orders.length;
-      const totalIngresos = appState.orders.reduce((sum, o) => sum + (o.price || 0), 0);
-      const totalComisiones = appState.orders.reduce((sum, o) => sum + (o.commission || 0), 0);
-      const totalGastos = appState.expenses.reduce((sum, e) => sum + (e.amount || 0), 0);
+      const todayOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
+      const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
 
-      // Desglose por método de pago
+      const totalVehiculos = todayOrders.length;
+      const totalIngresos = todayOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+      const totalComisiones = todayOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
+      const totalGastos = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+      // Desglose por método de pago (solo jornada de HOY)
       let pmBreakdown = '';
       let efectivoCobrado = 0;
-      appState.paymentMethods.forEach(pm => {
-        const pmOrders = appState.orders.filter(o => o.paymentMethod === pm.id);
-        const pmTotal = pmOrders.reduce((sum, o) => sum + (o.price || 0), 0);
-        if (pm.id === 'pm_efectivo') efectivoCobrado = pmTotal;
+      (appState.paymentMethods || []).forEach(pm => {
+        const pmOrders = todayOrders.filter(o => matchesPaymentMethod(o.paymentMethod, pm));
+        const pmTotal = pmOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+        const meta = getPaymentMethodMeta(pm);
+        if (meta.key === 'efectivo') efectivoCobrado += pmTotal;
         if (pmTotal > 0 || pmOrders.length > 0) {
           pmBreakdown += `- ${pm.name}: ${formatCOP(pmTotal)} (${pmOrders.length} pagos)\n`;
         }
       });
+      if (!pmBreakdown) pmBreakdown = '• Sin recaudo registrado hoy\n';
 
-      // Desglose por operario
+      // Desglose por operario (solo jornada de HOY)
       let washersBreakdown = '';
-      appState.washers.forEach(w => {
-        const wOrders = appState.orders.filter(o => o.washerId === w.id);
-        const wComm = wOrders.reduce((sum, o) => sum + (o.commission || 0), 0);
+      (appState.washers || []).forEach(w => {
+        const wOrders = todayOrders.filter(o => o.washerId === w.id);
+        const wComm = wOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
         if (wOrders.length > 0) {
           washersBreakdown += `- ${w.name}: ${formatCOP(wComm)} (${wOrders.length} vehíc.)\n`;
         }
       });
       if (!washersBreakdown) washersBreakdown = '• Sin comisiones liquidadas hoy\n';
 
-      // Desglose de gastos
+      // Desglose de gastos (solo jornada de HOY)
       let expensesBreakdown = '';
-      appState.expenses.forEach(e => {
+      todayExpenses.forEach(e => {
         expensesBreakdown += `- ${e.desc}: ${formatCOP(e.amount)} (${e.category})\n`;
       });
       if (!expensesBreakdown) expensesBreakdown = '• Sin gastos registrados\n';

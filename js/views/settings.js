@@ -9,13 +9,13 @@
       appState.services.forEach(s => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td style="text-transform: capitalize;">${s.type}</td>
-          <td><strong>${s.name}</strong></td>
+          <td style="text-transform: capitalize;">${escapeHtml(s.type)}</td>
+          <td><strong>${escapeHtml(s.name)}</strong></td>
           <td class="table-num">${formatCOP(s.price)}</td>
-          <td>${s.duration} min</td>
+          <td>${escapeHtml(s.duration)} min</td>
           <td style="text-align: right;">
-            <button class="btn-admin-icon" title="Editar servicio" onclick="openEditServiceModal('${s.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
-            <button class="btn-admin-icon danger" title="Eliminar servicio" onclick="deleteService('${s.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+            <button class="btn-admin-icon" title="Editar servicio" onclick="openEditServiceModal('${escapeHtml(s.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+            <button class="btn-admin-icon danger" title="Eliminar servicio" onclick="deleteService('${escapeHtml(s.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
           </td>
         `;
         tbody.appendChild(tr);
@@ -58,8 +58,16 @@
       const commType = document.getElementById('serviceCommissionType').value;
       const commVal = Number(document.getElementById('serviceCommissionVal').value);
 
-      if (!name || !price) {
-        alert('Complete el nombre y el precio');
+      if (!name || !Number.isFinite(price) || price <= 0) {
+        alert('Complete el nombre y un precio válido mayor a 0.');
+        return;
+      }
+      if (!Number.isFinite(duration) || duration <= 0) {
+        alert('La duración estimada debe ser mayor a 0 minutos.');
+        return;
+      }
+      if (!Number.isFinite(commVal) || commVal < 0 || (commType === 'porcentaje' && commVal > 100)) {
+        alert(commType === 'porcentaje' ? 'La comisión porcentual debe estar entre 0% y 100%.' : 'El valor de comisión debe ser igual o mayor a 0.');
         return;
       }
 
@@ -119,11 +127,11 @@
       appState.paymentMethods.forEach(pm => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><span class="role-badge" style="font-size: 0.75rem; text-transform: uppercase;">${pm.id.replace("pm_", "")}</span></td>
-          <td><strong>${pm.name}</strong></td>
+          <td><span class="role-badge" style="font-size: 0.75rem; text-transform: uppercase;">${escapeHtml(pm.id.replace("pm_", ""))}</span></td>
+          <td><strong>${escapeHtml(pm.name)}</strong></td>
           <td style="text-align: right;">
-            <button class="btn-admin-icon" title="Editar método" onclick="promptEditPaymentMethod('${pm.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
-            <button class="btn-admin-icon danger" title="Eliminar método" onclick="deletePaymentMethod('${pm.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+            <button class="btn-admin-icon" title="Editar método" onclick="promptEditPaymentMethod('${escapeHtml(pm.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+            <button class="btn-admin-icon danger" title="Eliminar método" onclick="deletePaymentMethod('${escapeHtml(pm.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
           </td>
         `;
         tbody.appendChild(tr);
@@ -256,7 +264,22 @@
               type: 'warning'
             });
             if (confirmed) {
-              appState = { ...appState, ...parsed };
+              const currentTenantId = activeTenant ? activeTenant.id : appState.tenantId;
+              const currentRole = appState.currentRole;
+              const base = typeof createDefaultAppState === 'function' ? createDefaultAppState(activeTenant) : { ...appState };
+              appState = {
+                ...base,
+                config: { ...base.config, ...(parsed.config && typeof parsed.config === 'object' ? parsed.config : {}) },
+                services: parsed.services,
+                washers: Array.isArray(parsed.washers) ? parsed.washers : base.washers,
+                paymentMethods: Array.isArray(parsed.paymentMethods) ? parsed.paymentMethods : base.paymentMethods,
+                expenseCategories: Array.isArray(parsed.expenseCategories) ? parsed.expenseCategories : base.expenseCategories,
+                orders: parsed.orders,
+                expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+                nextTicketNumber: Number(parsed.nextTicketNumber) || base.nextTicketNumber,
+                tenantId: currentTenantId,
+                currentRole: currentRole
+              };
               saveToStorage();
               renderAllViews();
               showToast('Copia de seguridad restaurada exitosamente.', 'success');

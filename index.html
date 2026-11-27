@@ -196,7 +196,7 @@
           <button onclick="switchView('comisiones')">
             <div class="nav-left">
               <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-              <span>Comisiones</span>
+              <span id="navLabelComisiones">Comisiones</span>
             </div>
           </button>
         </li>
@@ -229,7 +229,7 @@
       <div class="sidebar-spacer"></div>
 
       <!-- Widget de Capacidad de Zona de Lavado -->
-      <div class="patio-runway-widget">
+      <div class="patio-runway-widget" id="sidebarRunwayWidget">
         <div class="runway-header">
           <span class="runway-label">Ocupación Zona de Lavado</span>
           <div class="runway-badge">
@@ -265,7 +265,7 @@
             <span>Instalar App</span>
           </button>
 
-          <button class="btn-quick-new" onclick="openNewOrderModal()">
+          <button class="btn-quick-new" id="btnHeaderQuickNew" onclick="openNewOrderModal()">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
             <span>Ingresar vehículo</span>
             <span class="kbd-shortcut" style="background: rgba(255,255,255,0.25); color: #fff;">F2</span>
@@ -1279,7 +1279,7 @@
   </div>
 
   <!-- Librería SheetJS para exportación nativa a Excel (.xlsx) 100% offline -->
-  <script src="assets/xlsx.full.min.js"></script>
+  <script src="assets/xlsx.full.min.js" defer></script>
 
   <!-- Módulos de la Aplicación WashQ / KodiQuett -->
   <script src="js/config.js"></script>

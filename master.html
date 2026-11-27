@@ -555,11 +555,27 @@
     let activeMasterKey = sessionStorage.getItem('washq_master_key') || '';
     let tenantsData = {};
 
+    function esc(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function authHeaders(key = activeMasterKey) {
+      return {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`
+      };
+    }
+
     function verifyMasterLogin() {
       const key = document.getElementById('inputMasterKey').value.trim();
       if (!key) return;
 
-      fetch(`/api/licenses?masterKey=${encodeURIComponent(key)}`)
+      fetch('/api/licenses', { headers: authHeaders(key) })
         .then(r => r.json())
         .then(data => {
           if (data && data.ok) {
@@ -583,7 +599,7 @@
 
     function loadMasterData() {
       if (!activeMasterKey) return;
-      fetch(`/api/licenses?masterKey=${encodeURIComponent(activeMasterKey)}`)
+      fetch('/api/licenses', { headers: authHeaders() })
         .then(r => r.json())
         .then(data => {
           if (data && data.ok) {
@@ -616,27 +632,37 @@
 
       tbody.innerHTML = filtered.map(t => {
         const historyText = (t.history && t.history.length > 0)
-          ? t.history.map(h => `• ${new Date(h.date).toLocaleDateString('es-CO')}: ${h.action === 'created' ? 'Registro inicial' : `Cambio a ${h.to.toUpperCase()}`} (${h.note || ''})`).join('<br>')
+          ? t.history.map(h => {
+              const dateStr = h.date ? new Date(h.date).toLocaleDateString('es-CO') : '';
+              let label = 'Actualización';
+              if (h.action === 'created') label = 'Registro inicial';
+              else if (h.action === 'edited') label = 'Datos editados';
+              else if (h.to) label = `Cambio a ${String(h.to).toUpperCase()}`;
+              return `• ${esc(dateStr)}: ${esc(label)} (${esc(h.note || '')})`;
+            }).join('<br>')
           : 'Sin cambios registrados';
+
+        const safeCode = esc(t.code);
+        const safePlan = ['express', 'pro', 'elite'].includes(t.plan) ? t.plan : 'express';
 
         return `
           <tr>
-            <td><span class="badge-code">${t.code}</span></td>
-            <td><strong>${t.name}</strong></td>
-            <td>${t.city || 'Cali'}</td>
-            <td>${t.ownerPhone || 'Sin registrar'}</td>
+            <td><span class="badge-code">${safeCode}</span></td>
+            <td><strong>${esc(t.name)}</strong></td>
+            <td>${esc(t.city || 'Cali')}</td>
+            <td>${esc(t.ownerPhone || 'Sin registrar')}</td>
             <td>
-              <span class="badge-plan badge-${t.plan}">${t.plan.toUpperCase()}</span>
+              <span class="badge-plan badge-${safePlan}">${safePlan.toUpperCase()}</span>
             </td>
             <td>
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                <select id="selPlan_${t.code}" class="plan-select">
-                  <option value="express" ${t.plan === 'express' ? 'selected' : ''}>Express (1 Sede / 5 Operarios)</option>
-                  <option value="pro" ${t.plan === 'pro' ? 'selected' : ''}>Pro (1 Sede / Ilimitado)</option>
-                  <option value="elite" ${t.plan === 'elite' ? 'selected' : ''}>Élite (Multi-Sede / Todo Incluido)</option>
+                <select id="selPlan_${safeCode}" class="plan-select">
+                  <option value="express" ${safePlan === 'express' ? 'selected' : ''}>Express (1 Sede / 5 Operarios)</option>
+                  <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Pro (1 Sede / Ilimitado)</option>
+                  <option value="elite" ${safePlan === 'elite' ? 'selected' : ''}>Élite (Multi-Sede / Todo Incluido)</option>
                 </select>
-                <button class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.76rem;" onclick="savePlanChange('${t.code}')">Actualizar Plan</button>
-                <button class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #EA580C; border-color: rgba(234,88,12,0.3);" onclick="openEditTenantModal('${t.code}')" title="Editar todos los datos de este autolavado">✏️ Editar</button>
+                <button class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.76rem;" onclick="savePlanChange('${safeCode}')">Actualizar Plan</button>
+                <button class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #EA580C; border-color: rgba(234,88,12,0.3);" onclick="openEditTenantModal('${safeCode}')" title="Editar todos los datos de este autolavado">✏️ Editar</button>
               </div>
             </td>
             <td style="font-size: 0.74rem; color: var(--text-muted); line-height: 1.4;">${historyText}</td>
@@ -654,9 +680,8 @@
 
       fetch('/api/licenses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
-          masterKey: activeMasterKey,
           action: 'updatePlan',
           code,
           newPlan,
@@ -702,9 +727,8 @@
 
       fetch('/api/licenses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
-          masterKey: activeMasterKey,
           action: 'createTenant',
           code,
           name,
@@ -758,9 +782,8 @@
 
       fetch('/api/licenses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
-          masterKey: activeMasterKey,
           action: 'editTenant',
           code: origCode,
           newCode,
@@ -792,9 +815,8 @@
 
       fetch('/api/licenses', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
-          masterKey: activeMasterKey,
           action: 'deleteTenant',
           code: origCode
         })
