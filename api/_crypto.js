@@ -34,13 +34,44 @@ function fromBase64Url(str) {
   return Buffer.from(padded + '='.repeat(padLen), 'base64');
 }
 
+function parsePrivateKeyPemOrBase64(rawEnv) {
+  let cleaned = String(rawEnv || '').trim();
+  // Quitar comillas envolventes si Vercel las conservó
+  if ((cleaned.startsWith('"') && cleaned.endsWith('"')) || (cleaned.startsWith("'") && cleaned.endsWith("'"))) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
+
+  // Si es base64 de un PEM completo, decodificar primero
+  if (!cleaned.includes('-----BEGIN')) {
+    try {
+      const decoded = Buffer.from(cleaned.replace(/\s+/g, ''), 'base64').toString('utf8');
+      if (decoded.includes('-----BEGIN')) {
+        cleaned = decoded;
+      }
+    } catch (e) {}
+  }
+
+  // Extraer cuerpo base64 limpio (tolera saltos de línea colapsados a espacios por Vercel)
+  const pkcs8Match = cleaned.match(/-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/);
+  if (pkcs8Match) {
+    const der = Buffer.from(pkcs8Match[1].replace(/\s+/g, ''), 'base64');
+    return crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  }
+
+  const ecMatch = cleaned.match(/-----BEGIN EC PRIVATE KEY-----([\s\S]*?)-----END EC PRIVATE KEY-----/);
+  if (ecMatch) {
+    const der = Buffer.from(ecMatch[1].replace(/\s+/g, ''), 'base64');
+    return crypto.createPrivateKey({ key: der, format: 'der', type: 'sec1' });
+  }
+
+  return crypto.createPrivateKey(cleaned);
+}
+
 function getSigningKeyObject() {
   const rawEnv = (process.env.LICENSE_SIGNING_PRIVATE_KEY || process.env.license_signing_private_key || '').trim();
   if (rawEnv) {
-    const normalizedPem = rawEnv.includes('-----BEGIN')
-      ? rawEnv.replace(/\\n/g, '\n')
-      : Buffer.from(rawEnv, 'base64').toString('utf8');
-    return crypto.createPrivateKey(normalizedPem);
+    return parsePrivateKeyPemOrBase64(rawEnv);
   }
   const isProd = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
   if (isProd) {

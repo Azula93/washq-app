@@ -91,6 +91,16 @@ test('ECDSA P-256 Node sign -> Web Crypto subtle.verify (IEEE P1363) & tamper de
     new TextEncoder().encode(tamperedB64)
   );
   assert.equal(okTampered, false, 'Web Crypto debe rechazar payload alterado');
+
+  // Tolerancia a PEM colapsado en una sola línea con espacios y comillas (Vercel env var)
+  const origPem = process.env.LICENSE_SIGNING_PRIVATE_KEY;
+  try {
+    process.env.LICENSE_SIGNING_PRIVATE_KEY = '"' + origPem.replace(/\r?\n/g, ' ') + '"';
+    const singleLineToken = cryptoMod.signLicensePayload(payload);
+    assert.equal(cryptoMod.verifyLicenseToken(singleLineToken).valid, true);
+  } finally {
+    process.env.LICENSE_SIGNING_PRIVATE_KEY = origPem;
+  }
 });
 
 test('hashPin Node vs Web Crypto SHA-256 parity', async () => {
