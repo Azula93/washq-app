@@ -12,7 +12,7 @@
       }
       const statNetCard = document.getElementById('cajaStatNetCard');
       if (statNetCard) {
-        statNetCard.style.display = isBasic ? 'none' : '';
+        statNetCard.style.display = '';
       }
       const channelsPanel = document.getElementById('cajaChannelsPanel');
       const waBasicBtn = document.getElementById('btnCajaWhatsAppBasic');
@@ -470,9 +470,11 @@
       const efectivoFisicoCajon = efectivoCobrado - totalComisiones - totalGastos;
 
       const cleanBizName = biz.businessName.replace(/&bull;/g, '•');
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { whatsappReducedMode: false };
 
-      const msg = 
-`*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Vehículos Atendidos:* ${totalVehiculos}\n*Total Facturado:* ${formatCOP(totalIngresos)}\n\n*RECAUDO POR CANALES:*\n${pmBreakdown}\n*LIQUIDACIÓN DE OPERARIOS:*\n${washersBreakdown}\n*SALIDAS Y GASTOS DE CAJA:*\n${expensesBreakdown}\n----------------------------------------\n*EFECTIVO EN CAJÓN:* *${formatCOP(efectivoFisicoCajon)}*\n*BALANCE NETO DEL DÍA:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`;
+      const msg = plan.whatsappReducedMode === true
+        ? `*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Total Ingresos:* ${formatCOP(totalIngresos)}\n*Comisiones de Operarios:* ${formatCOP(totalComisiones)}\n*Gastos Registrados:* ${formatCOP(totalGastos)}\n*Efectivo Neto en Caja:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`
+        : `*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Vehículos Atendidos:* ${totalVehiculos}\n*Total Facturado:* ${formatCOP(totalIngresos)}\n\n*RECAUDO POR CANALES:*\n${pmBreakdown}\n*LIQUIDACIÓN DE OPERARIOS:*\n${washersBreakdown}\n*SALIDAS Y GASTOS DE CAJA:*\n${expensesBreakdown}\n----------------------------------------\n*EFECTIVO EN CAJÓN:* *${formatCOP(efectivoFisicoCajon)}*\n*BALANCE NETO DEL DÍA:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`;
 
       const targetPhone = ownerPhone ? (ownerPhone.startsWith('57') ? ownerPhone : '57' + ownerPhone) : '';
       const url = targetPhone 

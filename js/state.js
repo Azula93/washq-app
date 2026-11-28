@@ -6,25 +6,78 @@
     function getActivePlan() {
       const currentCode = activeTenant
         ? String(activeTenant.code || '').toUpperCase()
-        : (tenantsRegistry[0] ? String(tenantsRegistry[0].code || '').toUpperCase() : '');
+        : '';
 
-      try {
-        const lic = localStorage.getItem('washq_license_info');
-        if (lic) {
-          const parsed = JSON.parse(lic);
-          const licCode = parsed && parsed.code ? String(parsed.code).toUpperCase() : '';
-          if (parsed && parsed.plan && PLAN_TIERS[parsed.plan] && (!currentCode || !licCode || licCode === currentCode)) {
-            return PLAN_TIERS[parsed.plan];
-          }
-        }
-      } catch (e) {}
-
-      if (activeTenant && activeTenant.plan && PLAN_TIERS[activeTenant.plan]) {
-        return PLAN_TIERS[activeTenant.plan];
+      if (
+        typeof verifiedLicenseState !== 'undefined' &&
+        verifiedLicenseState &&
+        verifiedLicenseState.plan &&
+        PLAN_TIERS[verifiedLicenseState.plan] &&
+        (!currentCode || String(verifiedLicenseState.code || '').toUpperCase() === currentCode)
+      ) {
+        return PLAN_TIERS[verifiedLicenseState.plan];
       }
 
-      // Fail-closed por defecto: Básico salvo sede fundadora CALI-01
-      return currentCode === 'CALI-01' ? PLAN_TIERS['elite'] : PLAN_TIERS['express'];
+      // Fail-closed estricto: sin token ECDSA verificado en memoria, opera como Plan Básico
+      return PLAN_TIERS['express'];
+    }
+
+    async function validateTenantRolePin(tenant, roleId, enteredPin) {
+      if (!tenant) return false;
+      const pin = String(enteredPin || '').trim();
+      const targetHash = roleId === 'admin' ? tenant.adminPinHash : (roleId === 'cajero' ? tenant.cajeroPinHash : '');
+      if (targetHash && typeof hashPinClient === 'function') {
+        const computed = await hashPinClient(tenant.code, pin);
+        return computed === targetHash;
+      }
+      // Compatibilidad temporal solo para sedes offline antiguas sin hash aún sincronizado
+      if (roleId === 'admin' && tenant.adminPin) return pin === tenant.adminPin;
+      if (roleId === 'cajero' && tenant.cajeroPin) return pin === tenant.cajeroPin;
+      return false;
+    }
+
+    async function syncSiblingOrgTenants(code) {
+      const token = typeof getVerifiedLicenseToken === 'function' ? getVerifiedLicenseToken(code) : '';
+      if (!token) return;
+      try {
+        const resp = await fetch('/api/licenses?action=listOrgTenants', {
+          headers: { 'X-WashQ-License': token }
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !data.ok || !Array.isArray(data.tenants)) return;
+        let updated = false;
+        data.tenants.forEach(st => {
+          let existing = tenantsRegistry.find(t => t.code.toUpperCase() === String(st.code).toUpperCase());
+          if (existing) {
+            existing.name = st.name || existing.name;
+            existing.city = st.city || existing.city;
+            existing.plan = st.plan || existing.plan;
+            existing.washType = st.washType || existing.washType;
+            existing.orgId = st.orgId || existing.orgId;
+            updated = true;
+          } else {
+            tenantsRegistry.push({
+              id: 't_' + String(st.code).toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+              code: st.code,
+              orgId: st.orgId || st.code,
+              name: st.name || ('Autolavado ' + st.code),
+              city: st.city || 'Colombia',
+              address: st.city || 'Colombia',
+              phone: '',
+              ownerPhone: '',
+              active: true,
+              washType: st.washType || 'mixto',
+              plan: st.plan || 'express'
+            });
+            updated = true;
+          }
+        });
+        if (updated) {
+          localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+          renderAdminSedesList();
+        }
+      } catch (e) {}
     }
 
     function getOrgTenants() {
@@ -45,85 +98,101 @@
       return getOrgTenants().length < maxT;
     }
 
-    // Consulta silenciosa al servidor central de Vercel/Local para verificar el plan de esta sede
+    // Consulta al servidor central para activar/validar dispositivo y obtener token ECDSA firmado
     async function checkSystemLicenseWithServer(userTriggered = false) {
-      const code = activeTenant ? activeTenant.code : (tenantsRegistry[0] ? tenantsRegistry[0].code : 'CALI-01');
+      const code = activeTenant ? activeTenant.code : '';
+      if (!code) return;
       if (userTriggered) {
         showToast('Consultando estado con servidor Kodiquett...', 'info');
       }
 
       try {
-        const resp = await fetch(`/api/licenses?tenant=${encodeURIComponent(code)}`);
-        if (resp.ok) {
-          const data = await resp.json();
-          if (data && data.ok) {
-            const planId = (data.plan && PLAN_TIERS[data.plan]) ? data.plan : 'express';
-            const status = data.status || 'active';
-            const currentPlan = getActivePlan();
+        const deviceId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : 'dev_legacy';
+        const deviceLabel = typeof getDeviceLabel === 'function' ? getDeviceLabel() : 'Navegador';
+        const resp = await fetch('/api/licenses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'activateDevice',
+            code,
+            deviceId,
+            deviceLabel
+          })
+        });
+        const data = await resp.json().catch(() => null);
 
-            localStorage.setItem('washq_license_info', JSON.stringify({
-              code: data.code || code,
-              name: data.name || (activeTenant ? activeTenant.name : 'Autolavado'),
-              plan: planId,
-              washType: data.washType || (activeTenant ? activeTenant.washType : 'mixto'),
-              status: status,
-              verifiedAt: data.verifiedAt || new Date().toISOString()
-            }));
+        if (!resp.ok) {
+          if (data && (data.errorCode === 'TENANT_INACTIVE' || data.errorCode === 'MAX_DEVICES_REACHED')) {
+            localStorage.removeItem('washq_active_session');
+            localStorage.removeItem('washq_signed_license_' + String(code).toUpperCase());
+            if (typeof verifiedLicenseState !== 'undefined') verifiedLicenseState = null;
+            activeTenant = null;
+            appState.tenantId = null;
+            showAuthScreen();
+            showToast(data.error || 'Licencia no autorizada para este dispositivo.', 'error', 7000);
+          } else if (userTriggered && data && data.error) {
+            showToast(data.error, 'error', 5000);
+          }
+          return;
+        }
 
-            if (activeTenant && activeTenant.code.toUpperCase() === String(data.code || code).toUpperCase()) {
-              let tenantChanged = false;
-              if (activeTenant.plan !== planId) {
-                activeTenant.plan = planId;
-                tenantChanged = true;
-              }
-              if (data.washType && ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) && activeTenant.washType !== data.washType) {
-                activeTenant.washType = data.washType;
-                appState.config.washType = data.washType;
-                tenantChanged = true;
-              }
-              if (data.name && activeTenant.name !== data.name) {
-                activeTenant.name = data.name;
-                if (PLAN_TIERS[planId] && PLAN_TIERS[planId].allowBusinessNameEdit === false) {
-                  appState.config.businessName = data.name;
-                }
-                tenantChanged = true;
-              }
-              if (tenantChanged) {
-                localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
-                saveToStorage();
-              }
-            }
+        if (data && data.ok && data.signedToken) {
+          const currentPlan = getActivePlan();
+          const verified = typeof applyVerifiedLicenseToken === 'function'
+            ? await applyVerifiedLicenseToken(data.signedToken, code)
+            : { valid: false };
 
-            if (status === 'inactive') {
-              localStorage.removeItem('washq_active_session');
-              activeTenant = null;
-              appState.tenantId = null;
-              showAuthScreen();
-              showToast('Licencia suspendida o inactiva para la sede ' + code + '. Contacta a Kodiquett.', 'error', 6000);
-              return;
-            }
-
-            renderAdminSedesList();
-            renderLicenseInfo();
-            enforcePlanCatalogLimits();
-            if (typeof applyRoleInterfaceRestrictions === 'function' && activeTenant) {
-              if (appState.currentRole === 'cajero' && PLAN_TIERS[planId].allowCajero === false) {
-                setRole('admin');
-              } else {
-                applyRoleInterfaceRestrictions(appState.currentRole || 'admin');
-              }
-            }
-
-            if (userTriggered) {
-              showToast(`Licencia sincronizada: ${PLAN_TIERS[planId].name} Activo.`, 'success');
-            } else if (currentPlan.id !== planId) {
-              showToast(`Plan actualizado por Kodiquett a: ${PLAN_TIERS[planId].name}`, 'info');
-            }
+          if (!verified.valid) {
+            if (userTriggered) showToast('Firma de licencia inválida. Contacta a Kodiquett.', 'error');
             return;
           }
+
+          const planId = (verified.payload && PLAN_TIERS[verified.payload.plan]) ? verified.payload.plan : 'express';
+          if (activeTenant && activeTenant.code.toUpperCase() === String(data.code || code).toUpperCase()) {
+            let tenantChanged = false;
+            if (activeTenant.plan !== planId) { activeTenant.plan = planId; tenantChanged = true; }
+            if (data.adminPinHash) { activeTenant.adminPinHash = data.adminPinHash; delete activeTenant.adminPin; tenantChanged = true; }
+            if (data.cajeroPinHash) { activeTenant.cajeroPinHash = data.cajeroPinHash; delete activeTenant.cajeroPin; tenantChanged = true; }
+            if (data.orgId) { activeTenant.orgId = data.orgId; tenantChanged = true; }
+            if (data.washType && ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) && activeTenant.washType !== data.washType) {
+              activeTenant.washType = data.washType;
+              appState.config.washType = data.washType;
+              tenantChanged = true;
+            }
+            if (data.name && activeTenant.name !== data.name) {
+              activeTenant.name = data.name;
+              if (PLAN_TIERS[planId] && PLAN_TIERS[planId].allowBusinessNameEdit === false) {
+                appState.config.businessName = data.name;
+              }
+              tenantChanged = true;
+            }
+            if (tenantChanged) {
+              localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+              saveToStorage();
+            }
+          }
+
+          renderAdminSedesList();
+          renderLicenseInfo();
+          enforcePlanCatalogLimits();
+          if (typeof applyRoleInterfaceRestrictions === 'function' && activeTenant) {
+            if (appState.currentRole === 'cajero' && PLAN_TIERS[planId].allowCajero === false) {
+              setRole('admin');
+            } else {
+              applyRoleInterfaceRestrictions(appState.currentRole || 'admin');
+            }
+          }
+
+          syncSiblingOrgTenants(code);
+
+          if (userTriggered) {
+            showToast(`Licencia verificada: ${PLAN_TIERS[planId].name} Activo.`, 'success');
+          } else if (currentPlan.id !== planId) {
+            showToast(`Plan actualizado por Kodiquett a: ${PLAN_TIERS[planId].name}`, 'info');
+          }
+          return;
         }
       } catch (err) {
-        // Modo offline: se preserva la licencia local sin interrumpir el funcionamiento
         if (userTriggered) {
           showToast(`Operando en modo local fuera de línea: ${getActivePlan().badge}`, 'info');
         }
@@ -189,7 +258,7 @@
       // La sincronización de licencia se ejecuta con la sede ya autenticada en executeLoginSuccess()
     }
 
-    function checkAuthRouteOrSession() {
+    async function checkAuthRouteOrSession() {
       initTenantsRegistry();
 
       const urlParams = new URLSearchParams(window.location.search);
@@ -197,7 +266,7 @@
       if (urlCode) {
         const found = tenantsRegistry.find(t => t.code.toUpperCase() === urlCode.toUpperCase());
         if (found) {
-          chooseTenantForLogin(found.id);
+          await chooseTenantForLogin(found.id);
           return;
         }
       }
@@ -208,7 +277,7 @@
           const sess = JSON.parse(savedSession);
           const found = tenantsRegistry.find(t => t.id === sess.tenantId);
           if (found) {
-            executeLoginSuccess(found, sess.role || 'admin', sess.washerId, sess.washerName, true);
+            await executeLoginSuccess(found, sess.role || 'admin', sess.washerId, sess.washerName, true);
             return;
           }
         } catch (e) {}
@@ -280,70 +349,84 @@
 
       let tenant = tenantsRegistry.find(t => t.code.toUpperCase() === code || t.id.toUpperCase() === code);
 
-      // Consultar siempre a la API de licencias para sincronizar PINs, plan, estado y grupo (orgId)
+      // Activar dispositivo en la API de licencias para obtener token ECDSA firmado y hashes de PIN
       try {
-        const resp = await fetch(`/api/licenses?tenant=${encodeURIComponent(code)}`);
-        if (resp.ok) {
-          const data = await resp.json();
-          if (data && data.ok && data.found) {
-            if (data.status === 'inactive') {
-              if (errEl) {
-                errEl.textContent = 'La sede "' + code + '" se encuentra suspendida o inactiva. Contacta a Kodiquett.';
-                errEl.style.display = 'block';
-              }
-              return;
-            }
+        const deviceId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : 'dev_legacy';
+        const deviceLabel = typeof getDeviceLabel === 'function' ? getDeviceLabel() : 'Navegador';
+        const resp = await fetch('/api/licenses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'activateDevice',
+            code,
+            deviceId,
+            deviceLabel
+          })
+        });
+        const data = await resp.json().catch(() => null);
 
-            const remoteWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) ? data.washType : 'mixto';
-            const remotePlan = (data.plan && PLAN_TIERS[data.plan]) ? data.plan : 'express';
-            if (tenant) {
-              tenant.name = data.name || tenant.name;
-              tenant.city = data.city || tenant.city;
-              if (data.adminPin) tenant.adminPin = data.adminPin;
-              if (data.cajeroPin) tenant.cajeroPin = data.cajeroPin;
-              tenant.orgId = data.orgId || tenant.orgId || tenant.code;
-              tenant.washType = remoteWashType;
-              tenant.plan = remotePlan;
-            } else {
-              tenant = {
-                id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
-                code: data.code || code,
-                orgId: data.orgId || data.code || code,
-                name: data.name || ('Autolavado ' + code),
-                city: data.city || 'Colombia',
-                address: data.city || 'Colombia',
-                phone: '',
-                ownerPhone: '',
-                active: true,
-                adminPin: data.adminPin || '1234',
-                cajeroPin: data.cajeroPin || '0000',
-                washType: remoteWashType,
-                plan: remotePlan
-              };
-              tenantsRegistry.push(tenant);
-            }
+        if (!resp.ok && data) {
+          if (errEl) {
+            errEl.textContent = data.error || ('No se pudo activar la sede "' + code + '".');
+            errEl.style.display = 'block';
+          }
+          return;
+        }
 
-            localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
-            localStorage.setItem('washq_license_info', JSON.stringify({
-              code: tenant.code,
-              name: tenant.name,
-              plan: (data.plan && PLAN_TIERS[data.plan]) ? data.plan : 'express',
-              washType: remoteWashType,
-              status: data.status || 'active',
-              verifiedAt: data.verifiedAt || new Date().toISOString()
-            }));
-            if (errEl) errEl.style.display = 'none';
-            chooseTenantForLogin(tenant.id);
+        if (resp.ok && data && data.ok && data.found && data.signedToken) {
+          const verified = typeof applyVerifiedLicenseToken === 'function'
+            ? await applyVerifiedLicenseToken(data.signedToken, code)
+            : { valid: false };
+
+          if (!verified.valid) {
+            if (errEl) {
+              errEl.textContent = 'La firma criptográfica de la licencia no es válida. Contacta a Kodiquett.';
+              errEl.style.display = 'block';
+            }
             return;
           }
+
+          const remoteWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) ? data.washType : 'mixto';
+          const remotePlan = (verified.payload && PLAN_TIERS[verified.payload.plan]) ? verified.payload.plan : 'express';
+          if (tenant) {
+            tenant.name = data.name || tenant.name;
+            tenant.city = data.city || tenant.city;
+            if (data.adminPinHash) { tenant.adminPinHash = data.adminPinHash; delete tenant.adminPin; }
+            if (data.cajeroPinHash) { tenant.cajeroPinHash = data.cajeroPinHash; delete tenant.cajeroPin; }
+            tenant.orgId = data.orgId || tenant.orgId || tenant.code;
+            tenant.washType = remoteWashType;
+            tenant.plan = remotePlan;
+          } else {
+            tenant = {
+              id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+              code: data.code || code,
+              orgId: data.orgId || data.code || code,
+              name: data.name || ('Autolavado ' + code),
+              city: data.city || 'Colombia',
+              address: data.city || 'Colombia',
+              phone: '',
+              ownerPhone: '',
+              active: true,
+              adminPinHash: data.adminPinHash || '',
+              cajeroPinHash: data.cajeroPinHash || '',
+              washType: remoteWashType,
+              plan: remotePlan
+            };
+            tenantsRegistry.push(tenant);
+          }
+
+          localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+          if (errEl) errEl.style.display = 'none';
+          await chooseTenantForLogin(tenant.id);
+          return;
         }
       } catch (e) {}
 
-      // Modo offline: si ya existía en este equipo, permite ingresar con la copia local
+      // Modo offline: si ya existía en este equipo con token firmado local, permite ingresar
       if (tenant) {
         if (!tenant.orgId) tenant.orgId = tenant.code;
         if (errEl) errEl.style.display = 'none';
-        chooseTenantForLogin(tenant.id);
+        await chooseTenantForLogin(tenant.id);
         return;
       }
 
@@ -353,10 +436,14 @@
       }
     }
 
-    function chooseTenantForLogin(tenantId) {
+    async function chooseTenantForLogin(tenantId) {
       const tenant = tenantsRegistry.find(t => t.id === tenantId);
       if (!tenant) return;
       activeTenant = tenant;
+
+      if (typeof hydrateVerifiedLicenseForCode === 'function') {
+        await hydrateVerifiedLicenseForCode(tenant.code);
+      }
 
       const nameEl = document.getElementById('authActiveTenantName');
       const locEl = document.getElementById('authActiveTenantLocation');
@@ -459,7 +546,7 @@
       pinHint.textContent = 'Ingresa tu PIN personal de 4 dígitos.';
     }
 
-    function submitAuthLogin() {
+    async function submitAuthLogin() {
       if (!activeTenant) return;
       const pinEl = document.getElementById('authPinInput');
       const enteredPin = pinEl ? pinEl.value.trim() : '';
@@ -489,7 +576,7 @@
         if (enteredPin === expectedPin) {
           const rememberEl = document.getElementById('rememberSessionCheck');
           const remember = rememberEl ? rememberEl.checked : true;
-          executeLoginSuccess(activeTenant, 'operario', washer.id, washer.name, remember);
+          await executeLoginSuccess(activeTenant, 'operario', washer.id, washer.name, remember);
         } else {
           const err = document.getElementById('authPinError');
           if (err) {
@@ -501,10 +588,7 @@
         return;
       }
 
-      let expectedPin = '1234';
-      if (selectedAuthRole === 'admin') {
-        expectedPin = activeTenant.adminPin || '1234';
-      } else if (selectedAuthRole === 'cajero') {
+      if (selectedAuthRole === 'cajero') {
         const plan = getActivePlan();
         if (plan.allowCajero === false) {
           const err = document.getElementById('authPinError');
@@ -515,13 +599,13 @@
           clearPinKey();
           return;
         }
-        expectedPin = activeTenant.cajeroPin || '0000';
       }
 
-      if (enteredPin === expectedPin) {
+      const validPin = await validateTenantRolePin(activeTenant, selectedAuthRole, enteredPin);
+      if (validPin) {
         const rememberEl = document.getElementById('rememberSessionCheck');
         const remember = rememberEl ? rememberEl.checked : true;
-        executeLoginSuccess(activeTenant, selectedAuthRole, null, null, remember);
+        await executeLoginSuccess(activeTenant, selectedAuthRole, null, null, remember);
       } else {
         const err = document.getElementById('authPinError');
         if (err) {
@@ -554,9 +638,13 @@
 
 
 
-    function executeLoginSuccess(tenant, role, washerId, washerName, remember) {
+    async function executeLoginSuccess(tenant, role, washerId, washerName, remember) {
       activeTenant = tenant;
       appState.tenantId = tenant.id;
+
+      if (typeof hydrateVerifiedLicenseForCode === 'function') {
+        await hydrateVerifiedLicenseForCode(tenant.code);
+      }
 
       if (remember) {
         localStorage.setItem('washq_active_session', JSON.stringify({
@@ -581,7 +669,7 @@
       setRole(role, washerId, washerName);
       lastUserActivityTime = Date.now();
       isScreenLocked = false;
-      startInactivityWatchdog();
+      if (typeof startInactivityWatchdog === 'function') startInactivityWatchdog();
       checkSystemLicenseWithServer(false);
     }
 
@@ -680,22 +768,21 @@
       if (pinIn) pinIn.value = pinIn.value.slice(0, -1);
     }
 
-    function submitUnlockPin() {
+    async function submitUnlockPin() {
       const pinIn = document.getElementById('lockPinInput');
       const errEl = document.getElementById('lockPinError');
       const enteredPin = pinIn ? pinIn.value.trim() : '';
 
-      let expectedPin = '1234';
-      if (appState.currentRole === 'admin') {
-        expectedPin = activeTenant ? (activeTenant.adminPin || '1234') : '1234';
-      } else if (appState.currentRole === 'cajero') {
-        expectedPin = activeTenant ? (activeTenant.cajeroPin || '0000') : '0000';
+      let isValid = false;
+      if (appState.currentRole === 'admin' || appState.currentRole === 'cajero') {
+        isValid = await validateTenantRolePin(activeTenant, appState.currentRole, enteredPin);
       } else {
         const washer = appState.washers.find(w => w.id === appState.currentWasherId);
-        expectedPin = washer ? (washer.pin || '1111') : '1111';
+        const expectedPin = washer ? (washer.pin || '1111') : '1111';
+        isValid = enteredPin === expectedPin;
       }
 
-      if (enteredPin === expectedPin) {
+      if (isValid) {
         isScreenLocked = false;
         lastUserActivityTime = Date.now();
         const overlay = document.getElementById('lockScreenOverlay');
@@ -714,19 +801,18 @@
       logoutTenant();
     }
 
-    // Renderizado de sedes en la sección de administración
+    // Renderizado de sedes en la sección de administración (sedes adicionales solo se crean en Master)
     function renderAdminSedesList() {
       const container = document.getElementById('adminSedesList');
       if (!container) return;
       container.innerHTML = '';
 
-      // El botón "+ Nueva Sede" se muestra si el plan permite más de 1 sede (Turbo hasta 3, Full ilimitadas)
       const btnNuevaSede = document.getElementById('btnNuevaSede');
       const plan = getActivePlan();
       const multiAllowed = isMultiSedeEnabled();
       const visibleTenants = getOrgTenants();
       if (btnNuevaSede) {
-        btnNuevaSede.style.display = multiAllowed ? 'inline-block' : 'none';
+        btnNuevaSede.style.display = 'none';
       }
 
       const subTitle = document.getElementById('sedesSectionSubtitle');
@@ -734,9 +820,9 @@
         if (!multiAllowed) {
           subTitle.textContent = 'Sede principal configurada (Plan Básico: 1 sede)';
         } else if ((plan.maxTenants || 999) < 900) {
-          subTitle.textContent = `Administra tus sucursales (${visibleTenants.length} de ${plan.maxTenants} permitidas en ${plan.name})`;
+          subTitle.textContent = `Sucursales vinculadas (${visibleTenants.length} de ${plan.maxTenants} en ${plan.name} · Nuevas sedes se activan con Kodiquett)`;
         } else {
-          subTitle.textContent = 'Administra tus sucursales ilimitadas y registra nuevas sedes';
+          subTitle.textContent = 'Sucursales vinculadas ilimitadas · Nuevas sedes se activan con Kodiquett';
         }
       }
 

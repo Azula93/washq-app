@@ -99,16 +99,23 @@ const server = http.createServer((req, res) => {
     req.query = Object.fromEntries(parsedUrl.searchParams.entries());
     wrapResponse(res);
 
-    const isMasterAttempt = req.method === 'POST' || Boolean(req.headers.authorization) || Boolean(req.query.masterKey);
-    if (isMasterAttempt && !isLoopbackRequest(req) && process.env.WASHQ_ENABLE_LAN_MASTER !== 'true') {
-      res.status(403).json({ ok: false, error: 'Consola Master restringida a localhost en servidor local.' });
-      return;
-    }
-
     if (req.method === 'POST') {
-      readJsonBody(req, res, () => licensesHandler(req, res));
+      readJsonBody(req, res, () => {
+        const isPublicActivate = req.body && req.body.action === 'activateDevice';
+        const isMasterAttempt = !isPublicActivate || Boolean(req.headers.authorization) || Boolean(req.query.masterKey);
+        if (isMasterAttempt && !isLoopbackRequest(req) && process.env.WASHQ_ENABLE_LAN_MASTER !== 'true') {
+          res.status(403).json({ ok: false, error: 'Consola Master restringida a localhost en servidor local.' });
+          return;
+        }
+        licensesHandler(req, res);
+      });
       return;
     } else {
+      const isMasterAttempt = Boolean(req.headers.authorization) || Boolean(req.query.masterKey);
+      if (isMasterAttempt && !isLoopbackRequest(req) && process.env.WASHQ_ENABLE_LAN_MASTER !== 'true') {
+        res.status(403).json({ ok: false, error: 'Consola Master restringida a localhost en servidor local.' });
+        return;
+      }
       licensesHandler(req, res);
       return;
     }

@@ -29,13 +29,14 @@ if (isLocalhost) {
   });
 } else {
   // Configuración de Producción PWA Offline
-  const CACHE_NAME = 'washq-v5.3.9-kodiquett';
+  const CACHE_NAME = 'washq-core-v6';
   const CORE_ASSETS = [
     '/',
     '/index.html',
     '/manifest.json',
     '/css/main.css',
     '/js/config.js',
+    '/js/license.js',
     '/js/utils.js',
     '/js/state.js',
     '/js/views/overview.js',

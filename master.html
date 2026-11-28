@@ -658,6 +658,21 @@
     </div>
   </div>
 
+  <!-- MODAL GESTIÓN DE DISPOSITIVOS ACTIVADOS -->
+  <div class="modal-overlay" id="modalTenantDevices">
+    <div class="modal-sheet">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+        <h3 class="modal-title">Equipos Activados</h3>
+        <span class="badge-code" id="devicesTenantCodeDisplay">CALI-01</span>
+      </div>
+      <p class="modal-desc" id="devicesQuotaDesc">Cupo de dispositivos activados para esta sede. Si un cliente cambia o daña un equipo, libéralo aquí.</p>
+      <div id="devicesListContainer" style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 320px; overflow-y: auto;"></div>
+      <div style="display: flex; justify-content: flex-end; margin-top: 18px;">
+        <button class="btn btn-secondary" onclick="closeModal('modalTenantDevices')">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let activeMasterKey = sessionStorage.getItem('washq_master_key') || '';
     let tenantsData = {};
@@ -804,6 +819,9 @@
         const planDisplayMap = { express: 'BÁSICO', pro: 'TURBO', elite: 'FULL' };
         const washTypeLabels = { mixto: 'Mixto', solo_motos: 'Solo Motos', solo_carros: 'Solo Carros' };
         const safeWashType = washTypeLabels[t.washType] || 'Mixto';
+        const defaultMaxDev = safePlan === 'elite' ? 5 : (safePlan === 'pro' ? 3 : 2);
+        const devCount = Number(t.deviceCount) || 0;
+        const maxDev = Number(t.maxDevices) || defaultMaxDev;
         const isBranch = t.orgId && t.orgId !== t.code;
         const orgTag = isBranch
           ? `<span class="history-tag" style="color: var(--emerald);">Sucursal de ${esc(t.orgId)}</span>`
@@ -817,15 +835,17 @@
             <td>${esc(t.ownerPhone || 'Sin registrar')}</td>
             <td>
               <span class="badge-plan badge-${safePlan}">${planDisplayMap[safePlan]}</span>
+              <span class="history-tag" style="color: ${devCount >= maxDev ? '#F59E0B' : 'var(--text-muted)'};">${devCount}/${maxDev} equipos</span>
             </td>
             <td>
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <select id="selPlan_${safeCode}" class="plan-select">
-                  <option value="express" ${safePlan === 'express' ? 'selected' : ''}>Básico (1 Sede / 5 Operarios)</option>
-                  <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Turbo (3 Sedes / 8 Operarios)</option>
-                  <option value="elite" ${safePlan === 'elite' ? 'selected' : ''}>Full (Ilimitado / Todo Incluido)</option>
+                  <option value="express" ${safePlan === 'express' ? 'selected' : ''}>Básico (1 Sede / 2 Equipos / 5 Op.)</option>
+                  <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Turbo (3 Sedes / 3 Equipos / 8 Op.)</option>
+                  <option value="elite" ${safePlan === 'elite' ? 'selected' : ''}>Full (Ilimitado / 5 Equipos)</option>
                 </select>
                 <button class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.76rem;" onclick="savePlanChange('${safeCode}')">Actualizar Plan</button>
+                <button class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #38BDF8; border-color: rgba(56,189,248,0.3);" onclick="openDevicesModal('${safeCode}')" title="Ver y liberar equipos activados">Equipos (${devCount}/${maxDev})</button>
                 <button class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #EA580C; border-color: rgba(234,88,12,0.3);" onclick="openEditTenantModal('${safeCode}')" title="Editar todos los datos de este autolavado">✏️ Editar</button>
               </div>
             </td>
@@ -833,6 +853,65 @@
           </tr>
         `;
       }).join('');
+    }
+
+    function openDevicesModal(code) {
+      document.getElementById('devicesTenantCodeDisplay').textContent = code;
+      const container = document.getElementById('devicesListContainer');
+      const desc = document.getElementById('devicesQuotaDesc');
+      container.innerHTML = '<div style="color: var(--text-muted); font-size: 0.82rem;">Cargando equipos...</div>';
+      document.getElementById('modalTenantDevices').classList.add('active');
+
+      fetch('/api/licenses', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ action: 'listDevices', code })
+      })
+      .then(r => r.json())
+      .then(res => {
+        if (!res || !res.ok) {
+          container.innerHTML = `<div style="color: #F87171; font-size: 0.82rem;">${esc((res && res.error) || 'Error cargando equipos')}</div>`;
+          return;
+        }
+        const list = Array.isArray(res.devices) ? res.devices : [];
+        if (desc) desc.textContent = `Equipos activados: ${list.length} de ${res.maxDevices}. Al liberar un equipo, ese cupo queda disponible de inmediato.`;
+        if (list.length === 0) {
+          container.innerHTML = '<div style="color: var(--text-muted); font-size: 0.82rem; padding: 10px 0;">Ningún dispositivo activado todavía para esta sede.</div>';
+          return;
+        }
+        container.innerHTML = list.map(d => {
+          const actDate = d.activatedAt ? new Date(d.activatedAt).toLocaleString('es-CO') : '';
+          return `
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border);">
+              <div>
+                <div style="font-weight: 700; font-size: 0.84rem;">${esc(d.deviceLabel || 'Dispositivo')}</div>
+                <div style="font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono);">${esc(d.deviceId)}</div>
+                <div style="font-size: 0.7rem; color: var(--text-muted);">Activado: ${esc(actDate)}</div>
+              </div>
+              <button class="btn btn-secondary" style="padding: 5px 10px; font-size: 0.75rem; color: #EF4444; border-color: rgba(239,68,68,0.35);" onclick="revokeTenantDevice('${esc(code)}', '${esc(d.deviceId)}')">Liberar</button>
+            </div>
+          `;
+        }).join('');
+      });
+    }
+
+    function revokeTenantDevice(code, deviceId) {
+      if (!confirm(`¿Liberar el dispositivo ${deviceId} de la sede ${code}?`)) return;
+      fetch('/api/licenses', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ action: 'revokeDevice', code, deviceId })
+      })
+      .then(r => r.json())
+      .then(res => {
+        if (res && res.ok) {
+          showMasterToast('Dispositivo liberado con éxito.', 'success');
+          openDevicesModal(code);
+          loadMasterData();
+        } else {
+          showMasterToast((res && res.error) || 'Error liberando dispositivo', 'error');
+        }
+      });
     }
 
     function savePlanChange(code) {

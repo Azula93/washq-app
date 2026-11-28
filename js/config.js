@@ -3,9 +3,9 @@
  * Define los planes de licencia, tenants iniciales, catálogo y estructura base de appState.
  */
 
-const WASHQ_APP_VERSION = 'v5.3.9';
+const WASHQ_APP_VERSION = 'v6.0.0';
 const WASHQ_BUILD_DATE = '28-Nov-2026';
-const WASHQ_CACHE_ID = 'washq-v5.3.9-kodiquett';
+const WASHQ_CACHE_ID = 'washq-core-v6';
 
 const DEFAULT_TENANTS = [
       {
@@ -39,6 +39,7 @@ const DEFAULT_TENANTS = [
         badge: 'Plan Básico',
         allowMultiSede: false,
         maxTenants: 1,
+        maxDevices: 2,
         maxWashers: 5,
         maxServices: 5,
         maxPaymentMethods: 2,
@@ -50,11 +51,13 @@ const DEFAULT_TENANTS = [
         allowBayPerformance: false,
         allowExcelExport: false,
         allowWhatsAppReport: true,
+        whatsappReducedMode: true,
+        allowCloudSync: false,
         allowCustomerFields: false,
         allowBackup: false,
         allowInactivityLock: false,
         allowBusinessNameEdit: false,
-        description: 'Plan Básico (1 Sede, Hasta 5 Operarios, 5 Servicios, 2 Métodos de Pago)'
+        description: 'Plan Básico (1 Sede, 2 Equipos, Hasta 5 Operarios y 5 Servicios)'
       },
       pro: {
         id: 'pro',
@@ -62,6 +65,7 @@ const DEFAULT_TENANTS = [
         badge: 'Plan Turbo',
         allowMultiSede: true,
         maxTenants: 3,
+        maxDevices: 3,
         maxWashers: 8,
         maxServices: 10,
         maxPaymentMethods: 5,
@@ -73,11 +77,13 @@ const DEFAULT_TENANTS = [
         allowBayPerformance: false,
         allowExcelExport: true,
         allowWhatsAppReport: true,
+        whatsappReducedMode: false,
+        allowCloudSync: true,
         allowCustomerFields: true,
         allowBackup: true,
         allowInactivityLock: false,
         allowBusinessNameEdit: true,
-        description: 'Plan Turbo (Hasta 3 Sedes, 8 Operarios, 10 Servicios, Resumen, Excel y Backup)'
+        description: 'Plan Turbo (Hasta 3 Sedes, 3 Equipos, 8 Operarios, Resumen, Excel y Backup)'
       },
       elite: {
         id: 'elite',
@@ -85,6 +91,7 @@ const DEFAULT_TENANTS = [
         badge: 'Plan Full (Ilimitado)',
         allowMultiSede: true,
         maxTenants: 999,
+        maxDevices: 5,
         maxWashers: 999,
         maxServices: 999,
         maxPaymentMethods: 999,
@@ -96,11 +103,13 @@ const DEFAULT_TENANTS = [
         allowBayPerformance: true,
         allowExcelExport: true,
         allowWhatsAppReport: true,
+        whatsappReducedMode: false,
+        allowCloudSync: true,
         allowCustomerFields: true,
         allowBackup: true,
         allowInactivityLock: true,
         allowBusinessNameEdit: true,
-        description: 'Plan Full Vitalicio (Sedes, Operarios y Servicios Ilimitados, Rendimiento y Bloqueo)'
+        description: 'Plan Full Vitalicio (5 Equipos/Sede, Ilimitado, Rendimiento y Bloqueo)'
       }
     };
 

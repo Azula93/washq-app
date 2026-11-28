@@ -97,21 +97,20 @@
       }
     }
 
-    function verifyRolePin() {
+    async function verifyRolePin() {
       const pin = document.getElementById('rolePinInput').value.trim();
       const roleId = appState.pendingRoleSwitch;
-      const role = appState.roles.find(r => r.id === roleId);
 
-      let expectedPin = '1234';
-      if (roleId === 'admin') {
-        expectedPin = (activeTenant && activeTenant.adminPin) ? activeTenant.adminPin : (role ? role.pin : '1234');
-      } else if (roleId === 'cajero') {
-        expectedPin = (activeTenant && activeTenant.cajeroPin) ? activeTenant.cajeroPin : (role ? role.pin : '0000');
-      } else if (role) {
-        expectedPin = role.pin;
+      let valid = false;
+      if (typeof validateTenantRolePin === 'function' && activeTenant) {
+        valid = await validateTenantRolePin(activeTenant, roleId, pin);
+      } else {
+        const role = appState.roles.find(r => r.id === roleId);
+        const expectedPin = role ? role.pin : '1234';
+        valid = pin === expectedPin;
       }
 
-      if (pin === expectedPin) {
+      if (valid) {
         closeModal('modalRolePin');
         setRole(roleId);
       } else {
