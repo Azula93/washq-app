@@ -83,7 +83,8 @@ function saveLocalStore(data) {
 // CAPA DE ALMACENAMIENTO SUPABASE (PostgREST REST API SIN DEPENDENCIAS)
 // ============================================================================
 function getSupabaseConfig() {
-  const url = (process.env.SUPABASE_URL || process.env.supabase_url || '').trim().replace(/\/+$/, '');
+  const rawUrl = (process.env.SUPABASE_URL || process.env.supabase_url || '').trim();
+  const url = rawUrl.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
   const key = (
     process.env.SUPABASE_SECRET_KEY ||
     process.env.supabase_secret_key ||
