@@ -3,18 +3,26 @@
  * Búsqueda de vehículos por placa, filtros por fecha y exportación de reportes.
  */
 
+    const HISTORY_PAGE_SIZE = 50;
+    let historyVisibleCount = HISTORY_PAGE_SIZE;
+
     function renderHistory(filterText = '') {
       const tbody = document.getElementById('historyTableBody');
+      if (!tbody) return;
       tbody.innerHTML = '';
-      const filter = filterText.toLowerCase();
-
+      const filter = String(filterText || '').toLowerCase().trim();
       const isOperario = appState.currentRole === 'operario' || appState.currentRole === 'lavador';
 
-      appState.orders.filter(o => {
-        return o.plate.toLowerCase().includes(filter) ||
-               o.serviceName.toLowerCase().includes(filter) ||
+      const filtered = (appState.orders || []).filter(o => {
+        if (!filter) return true;
+        return (o.plate || '').toLowerCase().includes(filter) ||
+               (o.serviceName || '').toLowerCase().includes(filter) ||
                (o.washerName && o.washerName.toLowerCase().includes(filter));
-      }).forEach(o => {
+      });
+
+      const visibleSlice = filtered.slice(0, historyVisibleCount);
+
+      visibleSlice.forEach(o => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><strong>#${escapeHtml(o.ticketNumber)}</strong></td>
@@ -35,11 +43,31 @@
         `;
         tbody.appendChild(tr);
       });
+
+      const pagBar = document.getElementById('historyPaginationBar');
+      const pagInfo = document.getElementById('historyPaginationInfo');
+      const loadMoreBtn = document.getElementById('btnHistoryLoadMore');
+      if (pagBar && pagInfo && loadMoreBtn) {
+        if (filtered.length > HISTORY_PAGE_SIZE) {
+          pagBar.style.display = 'flex';
+          pagInfo.textContent = `Mostrando ${visibleSlice.length} de ${filtered.length} registros`;
+          loadMoreBtn.style.display = visibleSlice.length < filtered.length ? 'inline-flex' : 'none';
+        } else {
+          pagBar.style.display = 'none';
+        }
+      }
     }
 
     function filterHistory() {
+      historyVisibleCount = HISTORY_PAGE_SIZE;
       const txt = document.getElementById('historySearchInput').value;
       renderHistory(txt);
+    }
+
+    function loadMoreHistory() {
+      historyVisibleCount += HISTORY_PAGE_SIZE;
+      const searchInput = document.getElementById('historySearchInput');
+      renderHistory(searchInput ? searchInput.value : '');
     }
 
     function resolvePaymentMethodName(rawPm) {

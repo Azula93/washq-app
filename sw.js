@@ -84,7 +84,7 @@ if (isLocalhost) {
 
   self.addEventListener('fetch', (event) => {
     const req = event.request;
-    if (req.method !== 'GET' || req.url.includes('/api/')) return;
+    if (req.method !== 'GET' || req.url.includes('/api/') || req.url.includes('/master.html')) return;
 
     if (req.mode === 'navigate' || req.destination === 'document') {
       event.respondWith(

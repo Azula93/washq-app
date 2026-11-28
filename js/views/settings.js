@@ -239,13 +239,27 @@
     }
 
     function exportBackupJSON() {
-      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appState, null, 2));
+      const backupPayload = {
+        appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v5.3.6',
+        exportedAt: new Date().toISOString(),
+        config: appState.config,
+        services: appState.services,
+        washers: appState.washers,
+        paymentMethods: appState.paymentMethods,
+        expenseCategories: appState.expenseCategories,
+        orders: appState.orders,
+        expenses: appState.expenses,
+        nextTicketNumber: appState.nextTicketNumber
+      };
+      const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
       const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute("href", dataStr);
-      downloadAnchor.setAttribute("download", `Backup_WashQ_${new Date().toISOString().split('T')[0]}.json`);
+      downloadAnchor.setAttribute('href', url);
+      downloadAnchor.setAttribute('download', `Backup_WashQ_${new Date().toISOString().split('T')[0]}.json`);
       document.body.appendChild(downloadAnchor);
       downloadAnchor.click();
       downloadAnchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function importBackupJSON(event) {

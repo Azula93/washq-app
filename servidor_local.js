@@ -114,21 +114,6 @@ const server = http.createServer((req, res) => {
     }
   }
 
-  if (reqPath.startsWith('/api/activate')) {
-    const activateHandler = require('./api/activate');
-    const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    req.query = Object.fromEntries(parsedUrl.searchParams.entries());
-    wrapResponse(res);
-
-    if (req.method === 'POST') {
-      readJsonBody(req, res, () => activateHandler(req, res));
-      return;
-    } else {
-      activateHandler(req, res);
-      return;
-    }
-  }
-
   if (reqPath === '/' || reqPath === '') {
     reqPath = '/index.html';
   }

@@ -112,16 +112,39 @@
       renderAllViews();
     }
 
+    function updateSidebarActiveCounters() {
+      const activePatioOrders = (appState.orders || []).filter(o => o.status === 'espera' || o.status === 'lavando');
+      const activeCount = activePatioOrders.length;
+      const badgeEl = document.getElementById('badgeActivePatio');
+      const capEl = document.getElementById('sidebarPatioCapacity');
+      if (badgeEl) badgeEl.textContent = activeCount;
+      if (capEl) capEl.innerHTML = `${Math.min(100, activeCount * 20)}% <small>(${activeCount} bahías)</small>`;
+    }
+
     function renderAllViews() {
-      renderOverview();
-      renderKanban();
-      renderCaja();
-      renderWashers();
-      renderHistory();
-      renderServicesConfig();
-      renderBusinessConfig();
-      renderPaymentMethodsConfig();
-      renderExpenseCategoriesConfig();
+      updateSidebarActiveCounters();
+      const activeEl = document.querySelector('.view-container.active');
+      const activeViewId = activeEl ? activeEl.id.replace('view-', '') : 'overview';
+
+      if (activeViewId === 'overview') {
+        renderOverview();
+      } else if (activeViewId === 'patio') {
+        renderKanban();
+      } else if (activeViewId === 'caja') {
+        renderCaja();
+      } else if (activeViewId === 'comisiones') {
+        renderWashers();
+      } else if (activeViewId === 'historial') {
+        const searchInput = document.getElementById('historySearchInput');
+        renderHistory(searchInput ? searchInput.value : '');
+      } else if (activeViewId === 'config') {
+        renderServicesConfig();
+        renderBusinessConfig();
+        renderPaymentMethodsConfig();
+        renderExpenseCategoriesConfig();
+      } else {
+        renderOverview();
+      }
     }
 
 

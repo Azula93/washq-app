@@ -397,6 +397,13 @@
 
       <!-- VISTA 2: PATIO KANBAN -->
       <div class="view-container" id="view-patio">
+        <div id="patioRestrictedBanner" style="display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 10px 14px; margin-bottom: 14px;">
+          <span id="patioWasherWelcomeText" style="font-size: 0.84rem; color: var(--text-title);">Operario en Turno</span>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" id="btnFilterAllCars" class="btn-card-action" style="background: var(--color-obsidian); color: #fff; border-color: var(--color-obsidian);" onclick="togglePatioFilter('all')">Toda la Zona (0)</button>
+            <button type="button" id="btnFilterMyCars" class="btn-card-action" onclick="togglePatioFilter('mine')">Mis Asignados (0)</button>
+          </div>
+        </div>
         <div class="kanban-board-wrapper">
           <div class="kanban-column">
             <div class="kanban-col-header">
@@ -555,6 +562,10 @@
               </thead>
               <tbody id="historyTableBody"></tbody>
             </table>
+          </div>
+          <div id="historyPaginationBar" style="display: none; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); margin-top: 10px; font-size: 0.8rem; color: var(--text-muted);">
+            <span id="historyPaginationInfo"></span>
+            <button type="button" id="btnHistoryLoadMore" class="btn-card-action" onclick="loadMoreHistory()">Cargar más</button>
           </div>
         </div>
       </div>
