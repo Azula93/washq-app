@@ -12,6 +12,7 @@ create table if not exists public.washq_licenses (
   status text not null default 'active' check (status in ('active', 'inactive')),
   admin_pin text not null default '1234',
   cajero_pin text not null default '0000',
+  operario_pin text not null default '1111',
   org_id text not null default '',
   wash_type text not null default 'mixto' check (wash_type in ('mixto', 'solo_motos', 'solo_carros')),
   seq integer not null default 1,
@@ -24,6 +25,7 @@ create table if not exists public.washq_licenses (
 -- Migración segura si la tabla ya existía previamente:
 alter table public.washq_licenses add column if not exists admin_pin text not null default '1234';
 alter table public.washq_licenses add column if not exists cajero_pin text not null default '0000';
+alter table public.washq_licenses add column if not exists operario_pin text not null default '1111';
 alter table public.washq_licenses add column if not exists org_id text not null default '';
 alter table public.washq_licenses add column if not exists wash_type text not null default 'mixto';
 alter table public.washq_licenses add column if not exists seq integer not null default 1;

@@ -541,18 +541,22 @@
         </select>
       </div>
 
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" id="newTenantPinsGrid">
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;" id="newTenantPinsGrid">
         <div class="form-group">
-          <label class="form-label">PIN Administrador (4 dígitos)</label>
-          <input type="text" id="newTenantAdminPin" class="form-input" placeholder="Ej: 4821" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+          <label class="form-label">PIN Admin (4 díg.)</label>
+          <input type="text" id="newTenantAdminPin" class="form-input" placeholder="1234" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
         <div class="form-group" id="newTenantCajeroPinGroup">
-          <label class="form-label">PIN Cajero (4 dígitos)</label>
-          <input type="text" id="newTenantCajeroPin" class="form-input" placeholder="Ej: 0000" maxlength="4" value="0000" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+          <label class="form-label">PIN Cajero (4 díg.)</label>
+          <input type="text" id="newTenantCajeroPin" class="form-input" placeholder="0000" maxlength="4" value="0000" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+        </div>
+        <div class="form-group">
+          <label class="form-label">PIN Operarios (4 díg.)</label>
+          <input type="text" id="newTenantOperarioPin" class="form-input" placeholder="1111" maxlength="4" value="1111" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
       </div>
       <div id="newTenantOperarioPinNote" style="display: none; font-size: 0.74rem; color: var(--text-muted); margin-top: -8px; margin-bottom: 12px;">
-        Plan Básico usa perfiles <strong>Administrador</strong> y <strong>Operarios</strong> (sin Cajero). El PIN individual de cada operario lo configura el administrador en la app.
+        En Plan Básico los operarios usan el PIN fijado aquí desde Master (el cliente no puede editarlo).
       </div>
 
       <div class="form-group">
@@ -630,18 +634,22 @@
         </select>
       </div>
 
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" id="editTenantPinsGrid">
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;" id="editTenantPinsGrid">
         <div class="form-group">
-          <label class="form-label">PIN Administrador (4 dígitos)</label>
+          <label class="form-label">PIN Admin (4 díg.)</label>
           <input type="text" id="editTenantAdminPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
         <div class="form-group" id="editTenantCajeroPinGroup">
-          <label class="form-label">PIN Cajero (4 dígitos)</label>
+          <label class="form-label">PIN Cajero (4 díg.)</label>
           <input type="text" id="editTenantCajeroPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+        </div>
+        <div class="form-group">
+          <label class="form-label">PIN Operarios (4 díg.)</label>
+          <input type="text" id="editTenantOperarioPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
       </div>
       <div id="editTenantOperarioPinNote" style="display: none; font-size: 0.74rem; color: var(--text-muted); margin-top: -8px; margin-bottom: 12px;">
-        Plan Básico usa perfiles <strong>Administrador</strong> y <strong>Operarios</strong> (sin Cajero). El PIN individual de cada operario lo configura el administrador en Liquidación de Operarios.
+        En Plan Básico los operarios usan este PIN controlado desde Master. En Turbo y Full también sirve como PIN maestro de respaldo.
       </div>
 
       <div class="form-group">
@@ -1031,8 +1039,8 @@
       const noteEl = document.getElementById(mode === 'new' ? 'newTenantOperarioPinNote' : 'editTenantOperarioPinNote');
       const isBasic = planEl && planEl.value === 'express';
       if (cajeroGrp) cajeroGrp.style.display = isBasic ? 'none' : '';
-      if (gridEl) gridEl.style.gridTemplateColumns = isBasic ? '1fr' : '1fr 1fr';
-      if (noteEl) noteEl.style.display = isBasic ? 'block' : 'none';
+      if (gridEl) gridEl.style.gridTemplateColumns = isBasic ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)';
+      if (noteEl) noteEl.style.display = 'block';
     }
 
     function openNewTenantModal() {
@@ -1044,6 +1052,7 @@
       document.getElementById('newTenantWashType').value = 'mixto';
       document.getElementById('newTenantAdminPin').value = '';
       document.getElementById('newTenantCajeroPin').value = '0000';
+      document.getElementById('newTenantOperarioPin').value = '1111';
       document.getElementById('newTenantOrgId').value = '';
       document.getElementById('newTenantNote').value = '';
       toggleMasterCajeroPinFields('new');
@@ -1063,6 +1072,7 @@
       const washType = document.getElementById('newTenantWashType').value || 'mixto';
       const adminPin = document.getElementById('newTenantAdminPin').value.trim() || '1234';
       const cajeroPin = document.getElementById('newTenantCajeroPin').value.trim() || '0000';
+      const operarioPin = document.getElementById('newTenantOperarioPin').value.trim() || '1111';
       const orgId = document.getElementById('newTenantOrgId').value.trim().toUpperCase();
       const note = document.getElementById('newTenantNote').value.trim();
 
@@ -1070,8 +1080,8 @@
         showMasterToast('Código de sede y nombre de autolavado son obligatorios.', 'warning');
         return;
       }
-      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
-        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
+      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin) || !/^\d{4}$/.test(operarioPin)) {
+        showMasterToast('Los PIN de Administrador, Cajero y Operarios deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
       }
 
@@ -1088,6 +1098,7 @@
           washType,
           adminPin,
           cajeroPin,
+          operarioPin,
           orgId,
           note
         })
@@ -1118,6 +1129,7 @@
       document.getElementById('editTenantStatus').value = t.status || 'active';
       document.getElementById('editTenantAdminPin').value = t.adminPin || '1234';
       document.getElementById('editTenantCajeroPin').value = t.cajeroPin || '0000';
+      document.getElementById('editTenantOperarioPin').value = t.operarioPin || '1111';
       document.getElementById('editTenantOrgId').value = (t.orgId && t.orgId !== t.code) ? t.orgId : '';
       document.getElementById('editTenantNote').value = '';
       toggleMasterCajeroPinFields('edit');
@@ -1135,6 +1147,7 @@
       const status = document.getElementById('editTenantStatus').value;
       const adminPin = document.getElementById('editTenantAdminPin').value.trim() || '1234';
       const cajeroPin = document.getElementById('editTenantCajeroPin').value.trim() || '0000';
+      const operarioPin = document.getElementById('editTenantOperarioPin').value.trim() || '1111';
       const orgId = document.getElementById('editTenantOrgId').value.trim().toUpperCase();
       const note = document.getElementById('editTenantNote').value.trim() || 'Datos corregidos en Consola Master';
 
@@ -1142,8 +1155,8 @@
         showMasterToast('El código y el nombre del autolavado son obligatorios.', 'warning');
         return;
       }
-      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
-        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
+      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin) || !/^\d{4}$/.test(operarioPin)) {
+        showMasterToast('Los PIN de Administrador, Cajero y Operarios deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
       }
 
@@ -1162,6 +1175,7 @@
           status,
           adminPin,
           cajeroPin,
+          operarioPin,
           orgId,
           note
         })

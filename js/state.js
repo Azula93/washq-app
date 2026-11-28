@@ -25,7 +25,11 @@
     async function validateTenantRolePin(tenant, roleId, enteredPin) {
       if (!tenant) return false;
       const pin = String(enteredPin || '').trim();
-      const targetHash = roleId === 'admin' ? tenant.adminPinHash : (roleId === 'cajero' ? tenant.cajeroPinHash : '');
+      const targetHash = roleId === 'admin'
+        ? tenant.adminPinHash
+        : (roleId === 'cajero'
+          ? tenant.cajeroPinHash
+          : (roleId === 'operario' ? tenant.operarioPinHash : ''));
       if (targetHash && typeof hashPinClient === 'function') {
         const computed = await hashPinClient(tenant.code, pin);
         return computed === targetHash;
@@ -33,6 +37,7 @@
       // Compatibilidad temporal solo para sedes offline antiguas sin hash aún sincronizado
       if (roleId === 'admin' && tenant.adminPin) return pin === tenant.adminPin;
       if (roleId === 'cajero' && tenant.cajeroPin) return pin === tenant.cajeroPin;
+      if (roleId === 'operario' && tenant.operarioPin) return pin === tenant.operarioPin;
       return false;
     }
 
@@ -153,6 +158,7 @@
             if (activeTenant.plan !== planId) { activeTenant.plan = planId; tenantChanged = true; }
             if (data.adminPinHash) { activeTenant.adminPinHash = data.adminPinHash; delete activeTenant.adminPin; tenantChanged = true; }
             if (data.cajeroPinHash) { activeTenant.cajeroPinHash = data.cajeroPinHash; delete activeTenant.cajeroPin; tenantChanged = true; }
+            if (data.operarioPinHash) { activeTenant.operarioPinHash = data.operarioPinHash; delete activeTenant.operarioPin; tenantChanged = true; }
             if (data.orgId) { activeTenant.orgId = data.orgId; tenantChanged = true; }
             if (data.washType && ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) && activeTenant.washType !== data.washType) {
               activeTenant.washType = data.washType;
@@ -393,6 +399,7 @@
             tenant.city = data.city || tenant.city;
             if (data.adminPinHash) { tenant.adminPinHash = data.adminPinHash; delete tenant.adminPin; }
             if (data.cajeroPinHash) { tenant.cajeroPinHash = data.cajeroPinHash; delete tenant.cajeroPin; }
+            if (data.operarioPinHash) { tenant.operarioPinHash = data.operarioPinHash; delete tenant.operarioPin; }
             tenant.orgId = data.orgId || tenant.orgId || tenant.code;
             tenant.washType = remoteWashType;
             tenant.plan = remotePlan;
@@ -409,6 +416,7 @@
               active: true,
               adminPinHash: data.adminPinHash || '',
               cajeroPinHash: data.cajeroPinHash || '',
+              operarioPinHash: data.operarioPinHash || '',
               washType: remoteWashType,
               plan: remotePlan
             };
@@ -576,8 +584,10 @@
           return;
         }
 
-        const expectedPin = washer.pin || '1111';
-        if (enteredPin === expectedPin) {
+        const plan = getActivePlan();
+        const masterOperarioOk = await validateTenantRolePin(activeTenant, 'operario', enteredPin);
+        const personalPinOk = plan.id !== 'express' && enteredPin === (washer.pin || '1111');
+        if (masterOperarioOk || personalPinOk) {
           const rememberEl = document.getElementById('rememberSessionCheck');
           const remember = rememberEl ? rememberEl.checked : true;
           await executeLoginSuccess(activeTenant, 'operario', washer.id, washer.name, remember);
@@ -781,9 +791,11 @@
       if (appState.currentRole === 'admin' || appState.currentRole === 'cajero') {
         isValid = await validateTenantRolePin(activeTenant, appState.currentRole, enteredPin);
       } else {
+        const plan = getActivePlan();
+        const masterOpOk = await validateTenantRolePin(activeTenant, 'operario', enteredPin);
         const washer = appState.washers.find(w => w.id === appState.currentWasherId);
-        const expectedPin = washer ? (washer.pin || '1111') : '1111';
-        isValid = enteredPin === expectedPin;
+        const personalOk = plan.id !== 'express' && enteredPin === (washer ? (washer.pin || '1111') : '1111');
+        isValid = masterOpOk || personalOk;
       }
 
       if (isValid) {

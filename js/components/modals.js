@@ -74,7 +74,7 @@
       if (pinIn && typeof pinIn.focus === 'function') pinIn.focus();
     }
 
-    function confirmSwitchToOperario() {
+    async function confirmSwitchToOperario() {
       const select = document.getElementById('roleWasherSelect');
       const washerId = select ? select.value : (appState.washers[0] ? appState.washers[0].id : null);
       const washer = appState.washers.find(w => w.id === washerId);
@@ -82,9 +82,13 @@
 
       const pinIn = document.getElementById('roleOperarioPinInput');
       const enteredPin = pinIn ? pinIn.value.trim() : '';
-      const expectedPin = washer.pin || '1111';
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { id: 'pro' };
+      const masterOpOk = (typeof validateTenantRolePin === 'function' && activeTenant)
+        ? await validateTenantRolePin(activeTenant, 'operario', enteredPin)
+        : false;
+      const personalOk = plan.id !== 'express' && enteredPin === (washer.pin || '1111');
 
-      if (enteredPin === expectedPin) {
+      if (masterOpOk || personalOk) {
         closeModal('modalRolePin');
         setRole('operario', washer.id, washer.name);
       } else {

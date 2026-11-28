@@ -111,6 +111,7 @@ function rowToTenant(row) {
     status: row.status || 'active',
     adminPin: row.admin_pin || '1234',
     cajeroPin: row.cajero_pin || '0000',
+    operarioPin: row.operario_pin || '1111',
     orgId: row.org_id || row.code,
     washType,
     seq: Number(row.seq) || 1,
@@ -133,6 +134,7 @@ function tenantToRow(t) {
     status: t.status || 'active',
     admin_pin: t.adminPin || '1234',
     cajero_pin: t.cajeroPin || '0000',
+    operario_pin: t.operarioPin || '1111',
     org_id: t.orgId || t.code,
     wash_type: washType,
     seq: Number(t.seq) || 1,
@@ -405,6 +407,7 @@ function buildPublicTenantPayload(tenant, activeDevicesCount) {
     status: tenant.status || 'active',
     adminPinHash: hashPin(tenant.code, tenant.adminPin || '1234'),
     cajeroPinHash: hashPin(tenant.code, tenant.cajeroPin || '0000'),
+    operarioPinHash: hashPin(tenant.code, tenant.operarioPin || '1111'),
     orgId: tenant.orgId || tenant.code,
     washType,
     seq: Number(tenant.seq) || 1
@@ -638,6 +641,7 @@ module.exports = async (req, res) => {
         const plan = ['express', 'pro', 'elite'].includes(body.plan) ? body.plan : 'pro';
         const adminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : '1234';
         const cajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : '0000';
+        const operarioPin = /^\d{4}$/.test(String(body.operarioPin || '').trim()) ? String(body.operarioPin).trim() : '1111';
         const orgId = String(body.orgId || '').trim().toUpperCase() || code;
         const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : 'mixto';
 
@@ -660,6 +664,7 @@ module.exports = async (req, res) => {
           status: 'active',
           adminPin,
           cajeroPin,
+          operarioPin,
           orgId,
           washType,
           seq: 1,
@@ -729,6 +734,7 @@ module.exports = async (req, res) => {
         const newCode = body.newCode ? String(body.newCode).trim().toUpperCase() : null;
         const newAdminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : (tenant.adminPin || '1234');
         const newCajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : (tenant.cajeroPin || '0000');
+        const newOperarioPin = /^\d{4}$/.test(String(body.operarioPin || '').trim()) ? String(body.operarioPin).trim() : (tenant.operarioPin || '1111');
         const rawOrgId = body.orgId !== undefined ? String(body.orgId).trim().toUpperCase() : (tenant.orgId || code);
         const newWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : (tenant.washType || 'mixto');
 
@@ -748,6 +754,7 @@ module.exports = async (req, res) => {
         tenant.maxDevices = getMaxDevicesForPlan(newPlan);
         tenant.adminPin = newAdminPin;
         tenant.cajeroPin = newCajeroPin;
+        tenant.operarioPin = newOperarioPin;
         tenant.orgId = rawOrgId || tenant.code;
         tenant.washType = newWashType;
         tenant.seq = (Number(tenant.seq) || 1) + 1;
