@@ -726,6 +726,18 @@
     </div>
   </div>
 
+  <!-- MODAL CONFIRMACIÓN ESTILIZADO (REEMPLAZA confirm() NATIVO) -->
+  <div class="modal-overlay" id="modalMasterConfirm" onclick="if(event.target===this) closeMasterConfirm(false)">
+    <div class="modal-sheet" style="max-width: 420px;" onclick="event.stopPropagation()">
+      <h3 class="modal-title" id="masterConfirmTitle">Confirmar acción</h3>
+      <p class="modal-desc" id="masterConfirmMessage" style="margin-bottom: 18px;"></p>
+      <div style="display: flex; gap: 10px;">
+        <button class="btn btn-secondary" style="flex: 1; justify-content: center;" onclick="closeMasterConfirm(false)">Cancelar</button>
+        <button class="btn btn-primary" id="masterConfirmActionBtn" style="flex: 1; justify-content: center; background: #DC2626;" onclick="closeMasterConfirm(true)">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let activeMasterKey = sessionStorage.getItem('washq_master_key') || '';
     let tenantsData = {};
@@ -948,8 +960,32 @@
       });
     }
 
-    function revokeTenantDevice(code, deviceId) {
-      if (!confirm(`¿Liberar el dispositivo ${deviceId} de la sede ${code}?`)) return;
+    let masterConfirmResolver = null;
+    function showMasterConfirm({ title = 'Confirmar acción', message = '', confirmText = 'Confirmar' } = {}) {
+      return new Promise((resolve) => {
+        masterConfirmResolver = resolve;
+        document.getElementById('masterConfirmTitle').textContent = title;
+        document.getElementById('masterConfirmMessage').textContent = message;
+        document.getElementById('masterConfirmActionBtn').textContent = confirmText;
+        document.getElementById('modalMasterConfirm').classList.add('active');
+      });
+    }
+    function closeMasterConfirm(result) {
+      document.getElementById('modalMasterConfirm').classList.remove('active');
+      if (typeof masterConfirmResolver === 'function') {
+        const resolver = masterConfirmResolver;
+        masterConfirmResolver = null;
+        resolver(result);
+      }
+    }
+
+    async function revokeTenantDevice(code, deviceId) {
+      const ok = await showMasterConfirm({
+        title: '¿Liberar dispositivo?',
+        message: `Se desvinculará el equipo ${deviceId} de la sede ${code} y el cupo quedará disponible de inmediato.`,
+        confirmText: 'Sí, liberar equipo'
+      });
+      if (!ok) return;
       fetch('/api/licenses', {
         method: 'POST',
         headers: authHeaders(),
@@ -1192,9 +1228,14 @@
       });
     }
 
-    function deleteTenantFromModal() {
+    async function deleteTenantFromModal() {
       const origCode = document.getElementById('editOriginalCode').value;
-      if (!confirm(`¿Estás segura de eliminar el autolavado "${origCode}"? Esta acción removerá su licencia.`)) {
+      const ok = await showMasterConfirm({
+        title: `¿Eliminar autolavado ${origCode}?`,
+        message: `Esta acción removerá permanentemente la licencia y los dispositivos vinculados de "${origCode}".`,
+        confirmText: 'Sí, eliminar'
+      });
+      if (!ok) {
         return;
       }
 
