@@ -107,6 +107,9 @@ function rowToTenant(row) {
     ownerPhone: row.owner_phone || '',
     plan: row.plan || 'express',
     status: row.status || 'active',
+    adminPin: row.admin_pin || '1234',
+    cajeroPin: row.cajero_pin || '0000',
+    orgId: row.org_id || row.code,
     createdAt: row.created_at || new Date().toISOString(),
     history: Array.isArray(row.history) ? row.history : []
   };
@@ -120,6 +123,9 @@ function tenantToRow(t) {
     owner_phone: t.ownerPhone || '',
     plan: t.plan || 'express',
     status: t.status || 'active',
+    admin_pin: t.adminPin || '1234',
+    cajero_pin: t.cajeroPin || '0000',
+    org_id: t.orgId || t.code,
     created_at: t.createdAt || new Date().toISOString(),
     history: Array.isArray(t.history) ? t.history : []
   };
@@ -306,6 +312,9 @@ module.exports = async (req, res) => {
         maxTenants,
         maxWashers,
         status: tenant.status || 'active',
+        adminPin: tenant.adminPin || '1234',
+        cajeroPin: tenant.cajeroPin || '0000',
+        orgId: tenant.orgId || tenant.code,
         verifiedAt: new Date().toISOString()
       });
     }
@@ -362,6 +371,9 @@ module.exports = async (req, res) => {
         const city = String(body.city || 'Cali').trim();
         const ownerPhone = String(body.ownerPhone || '').trim();
         const plan = ['express', 'pro', 'elite'].includes(body.plan) ? body.plan : 'elite';
+        const adminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : '1234';
+        const cajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : '0000';
+        const orgId = String(body.orgId || '').trim().toUpperCase() || code;
 
         if (!code || !name) {
           return res.status(400).json({ ok: false, error: 'Código de sede y nombre de autolavado son obligatorios' });
@@ -380,6 +392,9 @@ module.exports = async (req, res) => {
           ownerPhone,
           plan,
           status: 'active',
+          adminPin,
+          cajeroPin,
+          orgId,
           createdAt: now,
           history: [
             {
@@ -440,6 +455,9 @@ module.exports = async (req, res) => {
         const newStatus = ['active', 'inactive'].includes(body.status) ? body.status : (tenant.status || 'active');
         const newPlan = body.plan && ['express', 'pro', 'elite'].includes(body.plan) ? body.plan : tenant.plan;
         const newCode = body.newCode ? String(body.newCode).trim().toUpperCase() : null;
+        const newAdminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : (tenant.adminPin || '1234');
+        const newCajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : (tenant.cajeroPin || '0000');
+        const rawOrgId = body.orgId !== undefined ? String(body.orgId).trim().toUpperCase() : (tenant.orgId || code);
 
         if (newCode && newCode !== code) {
           const conflict = await repo.getTenant(newCode);
@@ -454,6 +472,9 @@ module.exports = async (req, res) => {
         tenant.ownerPhone = newPhone;
         tenant.status = newStatus;
         tenant.plan = newPlan;
+        tenant.adminPin = newAdminPin;
+        tenant.cajeroPin = newCajeroPin;
+        tenant.orgId = rawOrgId || tenant.code;
 
         if (!Array.isArray(tenant.history)) tenant.history = [];
         tenant.history.unshift({

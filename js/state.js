@@ -224,13 +224,8 @@
       }
 
       let tenant = tenantsRegistry.find(t => t.code.toUpperCase() === code || t.id.toUpperCase() === code);
-      if (tenant) {
-        if (errEl) errEl.style.display = 'none';
-        chooseTenantForLogin(tenant.id);
-        return;
-      }
 
-      // Si no está en local, consultar a la API de licencias para aprovisionar sedes creadas en Master Console
+      // Consultar siempre a la API de licencias para sincronizar PINs, plan, estado y grupo (orgId)
       try {
         const resp = await fetch(`/api/licenses?tenant=${encodeURIComponent(code)}`);
         if (resp.ok) {
@@ -244,20 +239,30 @@
               return;
             }
 
-            tenant = {
-              id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
-              code: data.code || code,
-              name: data.name || ('Autolavado ' + code),
-              city: data.city || 'Colombia',
-              address: data.city || 'Colombia',
-              phone: '',
-              ownerPhone: '',
-              active: true,
-              adminPin: '1234',
-              cajeroPin: '0000',
-              washType: 'mixto'
-            };
-            tenantsRegistry.push(tenant);
+            if (tenant) {
+              tenant.name = data.name || tenant.name;
+              tenant.city = data.city || tenant.city;
+              if (data.adminPin) tenant.adminPin = data.adminPin;
+              if (data.cajeroPin) tenant.cajeroPin = data.cajeroPin;
+              tenant.orgId = data.orgId || tenant.orgId || tenant.code;
+            } else {
+              tenant = {
+                id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+                code: data.code || code,
+                orgId: data.orgId || data.code || code,
+                name: data.name || ('Autolavado ' + code),
+                city: data.city || 'Colombia',
+                address: data.city || 'Colombia',
+                phone: '',
+                ownerPhone: '',
+                active: true,
+                adminPin: data.adminPin || '1234',
+                cajeroPin: data.cajeroPin || '0000',
+                washType: 'mixto'
+              };
+              tenantsRegistry.push(tenant);
+            }
+
             localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
             localStorage.setItem('washq_license_info', JSON.stringify({
               code: tenant.code,
@@ -272,6 +277,14 @@
           }
         }
       } catch (e) {}
+
+      // Modo offline: si ya existía en este equipo, permite ingresar con la copia local
+      if (tenant) {
+        if (!tenant.orgId) tenant.orgId = tenant.code;
+        if (errEl) errEl.style.display = 'none';
+        chooseTenantForLogin(tenant.id);
+        return;
+      }
 
       if (errEl) {
         errEl.textContent = 'Código "' + code + '" no encontrado o inactivo. Verifica el código con Kodiquett.';
@@ -640,7 +653,13 @@
           : 'Sede principal configurada (Plan 1 Sede activo)';
       }
 
-      tenantsRegistry.forEach(t => {
+      // Aislamiento por negocio (orgId): solo mostrar sedes pertenecientes a ESTE mismo negocio
+      const currentOrgId = activeTenant ? (activeTenant.orgId || activeTenant.code) : '';
+      const visibleTenants = currentOrgId
+        ? tenantsRegistry.filter(t => (t.orgId || t.code) === currentOrgId)
+        : (activeTenant ? [activeTenant] : []);
+
+      visibleTenants.forEach(t => {
         const isCurrent = activeTenant && activeTenant.id === t.id;
         const item = document.createElement('div');
         item.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-surface-subtle); border-radius: var(--radius-md); border: 1px solid var(--border-subtle);';
@@ -678,6 +697,11 @@
       }
       const target = tenantsRegistry.find(t => t.id === tenantId);
       if (!target) return;
+      const currentOrgId = activeTenant ? (activeTenant.orgId || activeTenant.code) : '';
+      if (currentOrgId && (target.orgId || target.code) !== currentOrgId) {
+        showToast('No tienes permisos sobre una sede de otro negocio.', 'error');
+        return;
+      }
       if (activeTenant && activeTenant.id === tenantId) {
         showToast('No puedes eliminar la sede que está actualmente en uso.', 'warning');
         return;
@@ -715,6 +739,11 @@
       }
       const target = tenantsRegistry.find(t => t.id === targetTenantId);
       if (!target) return;
+      const currentOrgId = activeTenant ? (activeTenant.orgId || activeTenant.code) : '';
+      if (currentOrgId && (target.orgId || target.code) !== currentOrgId) {
+        showToast('No puedes cambiar directamente a una sede de otro negocio independiente.', 'error');
+        return;
+      }
       localStorage.removeItem('washq_active_session');
       const authScreen = document.getElementById('authScreen');
       const appShell = document.getElementById('appShell');
@@ -798,6 +827,7 @@
       const newTenant = {
         id: 't_' + Date.now(),
         code: code,
+        orgId: activeTenant ? (activeTenant.orgId || activeTenant.code) : code,
         name: name,
         city: city,
         address: address || city,

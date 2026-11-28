@@ -11,6 +11,7 @@ const DEFAULT_TENANTS = [
       {
         id: 'cali-express',
         code: 'CALI-01',
+        orgId: 'CALI-01',
         name: 'Autolavado Cali Express',
         city: 'Cali',
         address: 'Calle 5 # 38-20, Cali - Valle',

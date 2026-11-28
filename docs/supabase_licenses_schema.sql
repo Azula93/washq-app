@@ -10,9 +10,18 @@ create table if not exists public.washq_licenses (
   owner_phone text not null default '',
   plan text not null default 'express' check (plan in ('express', 'pro', 'elite')),
   status text not null default 'active' check (status in ('active', 'inactive')),
+  admin_pin text not null default '1234',
+  cajero_pin text not null default '0000',
+  org_id text not null default '',
   created_at timestamptz not null default now(),
   history jsonb not null default '[]'::jsonb
 );
+
+-- Migración segura si la tabla ya existía previamente:
+alter table public.washq_licenses add column if not exists admin_pin text not null default '1234';
+alter table public.washq_licenses add column if not exists cajero_pin text not null default '0000';
+alter table public.washq_licenses add column if not exists org_id text not null default '';
+update public.washq_licenses set org_id = code where org_id = '' or org_id is null;
 
 -- Activar Row Level Security sin políticas públicas:
 -- Bloquea el acceso directo desde navegadores (anon key) y permite acceso
