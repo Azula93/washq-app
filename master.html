@@ -285,7 +285,8 @@
       display: none;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 16px;
+      overflow-y: auto;
       z-index: 9999;
     }
     .modal-overlay.active { display: flex; }
@@ -295,9 +296,20 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       width: 100%;
-      max-width: 480px;
-      padding: 26px;
+      max-width: 580px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 22px 24px;
       box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .form-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 560px) {
+      .form-row-2 { grid-template-columns: 1fr; }
     }
 
     .modal-title {
@@ -503,71 +515,70 @@
       <h3 class="modal-title">+ Registrar Nuevo Autolavado</h3>
       <p class="modal-desc">Asigna el código de sede y el plan contratado. Se activará de inmediato en el sistema.</p>
 
-      <div class="form-group">
-        <label class="form-label">Código Único de Sede (ej: CALI-02)</label>
-        <input type="text" id="newTenantCode" class="form-input" placeholder="CALI-02" style="font-family: var(--font-mono); text-transform: uppercase;">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Nombre del Negocio</label>
-        <input type="text" id="newTenantName" class="form-input" placeholder="Lavafácil El Diamante">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Ciudad</label>
-        <input type="text" id="newTenantCity" class="form-input" placeholder="Cali">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Celular del Dueño</label>
-        <input type="tel" id="newTenantPhone" class="form-input" placeholder="315 555 1234">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Plan Asignado</label>
-        <select id="newTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('new')">
-          <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
-          <option value="pro" selected>Plan Turbo ($690.000 COP / Hasta 3 Sedes / 5 Operarios)</option>
-          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 3 Operarios)</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Tipo de Autolavado (Controlado por Master)</label>
-        <select id="newTenantWashType" class="form-select">
-          <option value="mixto">Mixto (Carros, Camionetas, Taxis y Motos)</option>
-          <option value="solo_motos">Solo Motos</option>
-          <option value="solo_carros">Solo Carros (Carros, Camionetas y Taxis)</option>
-        </select>
-      </div>
-
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;" id="newTenantPinsGrid">
+      <div class="form-row-2">
         <div class="form-group">
-          <label class="form-label">PIN Admin (4 díg.)</label>
+          <label class="form-label">Código Único de Sede (ej: CALI-02)</label>
+          <input type="text" id="newTenantCode" class="form-input" placeholder="CALI-02" style="font-family: var(--font-mono); text-transform: uppercase;">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Nombre del Negocio</label>
+          <input type="text" id="newTenantName" class="form-input" placeholder="Lavafácil El Diamante">
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label class="form-label">Ciudad</label>
+          <input type="text" id="newTenantCity" class="form-input" placeholder="Cali">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Celular del Dueño</label>
+          <input type="tel" id="newTenantPhone" class="form-input" placeholder="315 555 1234">
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label class="form-label">Plan Asignado</label>
+          <select id="newTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('new')">
+            <option value="elite">Plan Full ($1.200.000 / Ilimitado)</option>
+            <option value="pro" selected>Plan Turbo ($690.000 / 3 Sedes / 5 Op.)</option>
+            <option value="express">Plan Básico ($570.000 / 1 Sede / 3 Op.)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tipo de Autolavado</label>
+          <select id="newTenantWashType" class="form-select">
+            <option value="mixto">Mixto (Carros y Motos)</option>
+            <option value="solo_motos">Solo Motos</option>
+            <option value="solo_carros">Solo Carros</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row-2" id="newTenantPinsGrid">
+        <div class="form-group">
+          <label class="form-label">PIN Administrador (4 dígitos)</label>
           <input type="text" id="newTenantAdminPin" class="form-input" placeholder="1234" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
         <div class="form-group" id="newTenantCajeroPinGroup">
-          <label class="form-label">PIN Cajero (4 díg.)</label>
+          <label class="form-label">PIN Cajero (4 dígitos)</label>
           <input type="text" id="newTenantCajeroPin" class="form-input" placeholder="0000" maxlength="4" value="0000" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
+      </div>
+      <div id="newTenantOperarioPinNote" style="font-size: 0.73rem; color: var(--text-muted); margin-top: -6px; margin-bottom: 12px;">
+        Cada operario tiene su propio PIN personal individual (para que no vean las ganancias de otros).
+      </div>
+
+      <div class="form-row-2">
         <div class="form-group">
-          <label class="form-label">PIN Operarios (4 díg.)</label>
-          <input type="text" id="newTenantOperarioPin" class="form-input" placeholder="1111" maxlength="4" value="1111" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+          <label class="form-label">Negocio Padre (Opcional)</label>
+          <input type="text" id="newTenantOrgId" class="form-input" placeholder="Vacío si es independiente" style="font-family: var(--font-mono); text-transform: uppercase;">
         </div>
-      </div>
-      <div id="newTenantOperarioPinNote" style="display: none; font-size: 0.74rem; color: var(--text-muted); margin-top: -8px; margin-bottom: 12px;">
-        En Plan Básico los operarios usan el PIN fijado aquí desde Master (el cliente no puede editarlo).
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Código Negocio Padre (Opcional — Multi-Sede)</label>
-        <input type="text" id="newTenantOrgId" class="form-input" placeholder="Dejar vacío si es negocio independiente" style="font-family: var(--font-mono); text-transform: uppercase;">
-        <span class="history-tag">Déjalo vacío para un autolavado independiente. Solo llénalo (ej: CALI-01) si es otra sucursal del mismo dueño.</span>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Nota o Detalle de Pago</label>
-        <input type="text" id="newTenantNote" class="form-input" placeholder="Ej: Pago de contado - Cupo lanzamiento 2">
+        <div class="form-group">
+          <label class="form-label">Nota o Detalle de Pago</label>
+          <input type="text" id="newTenantNote" class="form-input" placeholder="Ej: Cupo lanzamiento 2">
+        </div>
       </div>
 
       <div style="display: flex; gap: 10px; margin-top: 20px;">
@@ -588,73 +599,73 @@
 
       <input type="hidden" id="editOriginalCode">
 
-      <div class="form-group">
-        <label class="form-label">Código de Sede (Identificador)</label>
-        <input type="text" id="editTenantCode" class="form-input" style="font-family: var(--font-mono); text-transform: uppercase;">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Nombre del Negocio</label>
-        <input type="text" id="editTenantName" class="form-input">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Ciudad</label>
-        <input type="text" id="editTenantCity" class="form-input">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Celular del Dueño</label>
-        <input type="tel" id="editTenantPhone" class="form-input">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Plan del Software</label>
-        <select id="editTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('edit')">
-          <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
-          <option value="pro">Plan Turbo ($690.000 COP / Hasta 3 Sedes / 5 Operarios)</option>
-          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 3 Operarios)</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Tipo de Autolavado (Controlado por Master)</label>
-        <select id="editTenantWashType" class="form-select">
-          <option value="mixto">Mixto (Carros, Camionetas, Taxis y Motos)</option>
-          <option value="solo_motos">Solo Motos</option>
-          <option value="solo_carros">Solo Carros (Carros, Camionetas y Taxis)</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Estado del Cliente</label>
-        <select id="editTenantStatus" class="form-select">
-          <option value="active">Activo (Habilitado)</option>
-          <option value="inactive">Inactivo / Pausado</option>
-        </select>
-      </div>
-
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;" id="editTenantPinsGrid">
+      <div class="form-row-2">
         <div class="form-group">
-          <label class="form-label">PIN Admin (4 díg.)</label>
+          <label class="form-label">Código de Sede</label>
+          <input type="text" id="editTenantCode" class="form-input" style="font-family: var(--font-mono); text-transform: uppercase;">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Nombre del Negocio</label>
+          <input type="text" id="editTenantName" class="form-input">
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label class="form-label">Ciudad</label>
+          <input type="text" id="editTenantCity" class="form-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Celular del Dueño</label>
+          <input type="tel" id="editTenantPhone" class="form-input">
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label class="form-label">Plan del Software</label>
+          <select id="editTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('edit')">
+            <option value="elite">Plan Full ($1.200.000 / Ilimitado)</option>
+            <option value="pro">Plan Turbo ($690.000 / 3 Sedes / 5 Op.)</option>
+            <option value="express">Plan Básico ($570.000 / 1 Sede / 3 Op.)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tipo de Autolavado</label>
+          <select id="editTenantWashType" class="form-select">
+            <option value="mixto">Mixto (Carros y Motos)</option>
+            <option value="solo_motos">Solo Motos</option>
+            <option value="solo_carros">Solo Carros</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label class="form-label">Estado del Cliente</label>
+          <select id="editTenantStatus" class="form-select">
+            <option value="active">Activo (Habilitado)</option>
+            <option value="inactive">Inactivo / Pausado</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Negocio Padre (Opcional)</label>
+          <input type="text" id="editTenantOrgId" class="form-input" placeholder="Vacío si es independiente" style="font-family: var(--font-mono); text-transform: uppercase;">
+        </div>
+      </div>
+
+      <div class="form-row-2" id="editTenantPinsGrid">
+        <div class="form-group">
+          <label class="form-label">PIN Administrador (4 dígitos)</label>
           <input type="text" id="editTenantAdminPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
         <div class="form-group" id="editTenantCajeroPinGroup">
-          <label class="form-label">PIN Cajero (4 díg.)</label>
+          <label class="form-label">PIN Cajero (4 dígitos)</label>
           <input type="text" id="editTenantCajeroPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
-        <div class="form-group">
-          <label class="form-label">PIN Operarios (4 díg.)</label>
-          <input type="text" id="editTenantOperarioPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
-        </div>
       </div>
-      <div id="editTenantOperarioPinNote" style="display: none; font-size: 0.74rem; color: var(--text-muted); margin-top: -8px; margin-bottom: 12px;">
-        En Plan Básico los operarios usan este PIN controlado desde Master. En Turbo y Full también sirve como PIN maestro de respaldo.
-      </div>
-
-      <div class="form-group">
-        <label class="form-label">Código Negocio Padre (Opcional — Multi-Sede)</label>
-        <input type="text" id="editTenantOrgId" class="form-input" placeholder="Dejar vacío si es negocio independiente" style="font-family: var(--font-mono); text-transform: uppercase;">
+      <div id="editTenantOperarioPinNote" style="font-size: 0.73rem; color: var(--text-muted); margin-top: -6px; margin-bottom: 12px;">
+        Cada operario tiene su propio PIN personal individual (gestionado en Liquidación de Operarios para que no vean las ganancias de otros).
       </div>
 
       <div class="form-group">
@@ -1072,11 +1083,9 @@
       const planEl = document.getElementById(mode === 'new' ? 'newTenantPlan' : 'editTenantPlan');
       const gridEl = document.getElementById(mode === 'new' ? 'newTenantPinsGrid' : 'editTenantPinsGrid');
       const cajeroGrp = document.getElementById(mode === 'new' ? 'newTenantCajeroPinGroup' : 'editTenantCajeroPinGroup');
-      const noteEl = document.getElementById(mode === 'new' ? 'newTenantOperarioPinNote' : 'editTenantOperarioPinNote');
       const isBasic = planEl && planEl.value === 'express';
       if (cajeroGrp) cajeroGrp.style.display = isBasic ? 'none' : '';
-      if (gridEl) gridEl.style.gridTemplateColumns = isBasic ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)';
-      if (noteEl) noteEl.style.display = 'block';
+      if (gridEl) gridEl.style.gridTemplateColumns = isBasic ? '1fr' : '1fr 1fr';
     }
 
     function openNewTenantModal() {
@@ -1088,7 +1097,6 @@
       document.getElementById('newTenantWashType').value = 'mixto';
       document.getElementById('newTenantAdminPin').value = '';
       document.getElementById('newTenantCajeroPin').value = '0000';
-      document.getElementById('newTenantOperarioPin').value = '1111';
       document.getElementById('newTenantOrgId').value = '';
       document.getElementById('newTenantNote').value = '';
       toggleMasterCajeroPinFields('new');
@@ -1108,7 +1116,6 @@
       const washType = document.getElementById('newTenantWashType').value || 'mixto';
       const adminPin = document.getElementById('newTenantAdminPin').value.trim() || '1234';
       const cajeroPin = document.getElementById('newTenantCajeroPin').value.trim() || '0000';
-      const operarioPin = document.getElementById('newTenantOperarioPin').value.trim() || '1111';
       const orgId = document.getElementById('newTenantOrgId').value.trim().toUpperCase();
       const note = document.getElementById('newTenantNote').value.trim();
 
@@ -1116,8 +1123,8 @@
         showMasterToast('Código de sede y nombre de autolavado son obligatorios.', 'warning');
         return;
       }
-      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin) || !/^\d{4}$/.test(operarioPin)) {
-        showMasterToast('Los PIN de Administrador, Cajero y Operarios deben tener exactamente 4 dígitos numéricos.', 'warning');
+      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
+        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
       }
 
@@ -1134,7 +1141,6 @@
           washType,
           adminPin,
           cajeroPin,
-          operarioPin,
           orgId,
           note
         })
@@ -1165,7 +1171,6 @@
       document.getElementById('editTenantStatus').value = t.status || 'active';
       document.getElementById('editTenantAdminPin').value = t.adminPin || '1234';
       document.getElementById('editTenantCajeroPin').value = t.cajeroPin || '0000';
-      document.getElementById('editTenantOperarioPin').value = t.operarioPin || '1111';
       document.getElementById('editTenantOrgId').value = (t.orgId && t.orgId !== t.code) ? t.orgId : '';
       document.getElementById('editTenantNote').value = '';
       toggleMasterCajeroPinFields('edit');
@@ -1183,7 +1188,6 @@
       const status = document.getElementById('editTenantStatus').value;
       const adminPin = document.getElementById('editTenantAdminPin').value.trim() || '1234';
       const cajeroPin = document.getElementById('editTenantCajeroPin').value.trim() || '0000';
-      const operarioPin = document.getElementById('editTenantOperarioPin').value.trim() || '1111';
       const orgId = document.getElementById('editTenantOrgId').value.trim().toUpperCase();
       const note = document.getElementById('editTenantNote').value.trim() || 'Datos corregidos en Consola Master';
 
@@ -1191,8 +1195,8 @@
         showMasterToast('El código y el nombre del autolavado son obligatorios.', 'warning');
         return;
       }
-      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin) || !/^\d{4}$/.test(operarioPin)) {
-        showMasterToast('Los PIN de Administrador, Cajero y Operarios deben tener exactamente 4 dígitos numéricos.', 'warning');
+      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
+        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
       }
 
@@ -1211,7 +1215,6 @@
           status,
           adminPin,
           cajeroPin,
-          operarioPin,
           orgId,
           note
         })

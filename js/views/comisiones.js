@@ -181,7 +181,7 @@
       if (pinInput) {
         pinInput.value = '1111';
         const pinGrp = pinInput.closest('.form-group');
-        if (pinGrp) pinGrp.style.display = plan.id === 'express' ? 'none' : '';
+        if (pinGrp) pinGrp.style.display = '';
       }
       document.getElementById('washerActiveStatusSelect').value = 'true';
       document.getElementById('btnDeleteWasherInModal').style.display = 'none';
@@ -196,7 +196,6 @@
       const washer = appState.washers.find(w => w.id === wId);
       if (!washer) return;
 
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { id: 'pro' };
       document.getElementById('washerEditId').value = washer.id;
       document.getElementById('modalWasherTitle').textContent = 'Editar Operario';
       document.getElementById('washerNameInput').value = washer.name;
@@ -205,7 +204,7 @@
       if (pinInput) {
         pinInput.value = washer.pin || '1111';
         const pinGrp = pinInput.closest('.form-group');
-        if (pinGrp) pinGrp.style.display = plan.id === 'express' ? 'none' : '';
+        if (pinGrp) pinGrp.style.display = '';
       }
       document.getElementById('washerActiveStatusSelect').value = String(washer.active !== false);
       document.getElementById('btnDeleteWasherInModal').style.display = 'block';

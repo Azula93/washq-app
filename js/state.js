@@ -584,10 +584,8 @@
           return;
         }
 
-        const plan = getActivePlan();
-        const masterOperarioOk = await validateTenantRolePin(activeTenant, 'operario', enteredPin);
-        const personalPinOk = plan.id !== 'express' && enteredPin === (washer.pin || '1111');
-        if (masterOperarioOk || personalPinOk) {
+        const expectedPin = washer.pin || '1111';
+        if (enteredPin === expectedPin) {
           const rememberEl = document.getElementById('rememberSessionCheck');
           const remember = rememberEl ? rememberEl.checked : true;
           await executeLoginSuccess(activeTenant, 'operario', washer.id, washer.name, remember);
@@ -791,11 +789,8 @@
       if (appState.currentRole === 'admin' || appState.currentRole === 'cajero') {
         isValid = await validateTenantRolePin(activeTenant, appState.currentRole, enteredPin);
       } else {
-        const plan = getActivePlan();
-        const masterOpOk = await validateTenantRolePin(activeTenant, 'operario', enteredPin);
         const washer = appState.washers.find(w => w.id === appState.currentWasherId);
-        const personalOk = plan.id !== 'express' && enteredPin === (washer ? (washer.pin || '1111') : '1111');
-        isValid = masterOpOk || personalOk;
+        isValid = enteredPin === (washer ? (washer.pin || '1111') : '1111');
       }
 
       if (isValid) {

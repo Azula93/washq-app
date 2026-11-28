@@ -82,13 +82,9 @@
 
       const pinIn = document.getElementById('roleOperarioPinInput');
       const enteredPin = pinIn ? pinIn.value.trim() : '';
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { id: 'pro' };
-      const masterOpOk = (typeof validateTenantRolePin === 'function' && activeTenant)
-        ? await validateTenantRolePin(activeTenant, 'operario', enteredPin)
-        : false;
-      const personalOk = plan.id !== 'express' && enteredPin === (washer.pin || '1111');
+      const expectedPin = washer.pin || '1111';
 
-      if (masterOpOk || personalOk) {
+      if (enteredPin === expectedPin) {
         closeModal('modalRolePin');
         setRole('operario', washer.id, washer.name);
       } else {
