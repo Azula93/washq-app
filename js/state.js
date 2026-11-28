@@ -4,17 +4,26 @@
  */
 
     function getActivePlan() {
+      const currentCode = activeTenant
+        ? String(activeTenant.code || '').toUpperCase()
+        : (tenantsRegistry[0] ? String(tenantsRegistry[0].code || '').toUpperCase() : '');
+
       try {
         const lic = localStorage.getItem('washq_license_info');
         if (lic) {
           const parsed = JSON.parse(lic);
-          if (parsed && parsed.plan && PLAN_TIERS[parsed.plan]) {
+          const licCode = parsed && parsed.code ? String(parsed.code).toUpperCase() : '';
+          if (parsed && parsed.plan && PLAN_TIERS[parsed.plan] && (!currentCode || !licCode || licCode === currentCode)) {
             return PLAN_TIERS[parsed.plan];
           }
         }
       } catch (e) {}
-      // Fail-closed por defecto: Express salvo sede fundadora CALI-01
-      const currentCode = activeTenant ? activeTenant.code : (tenantsRegistry[0] ? tenantsRegistry[0].code : '');
+
+      if (activeTenant && activeTenant.plan && PLAN_TIERS[activeTenant.plan]) {
+        return PLAN_TIERS[activeTenant.plan];
+      }
+
+      // Fail-closed por defecto: Básico salvo sede fundadora CALI-01
       return currentCode === 'CALI-01' ? PLAN_TIERS['elite'] : PLAN_TIERS['express'];
     }
 
@@ -63,6 +72,10 @@
 
             if (activeTenant && activeTenant.code.toUpperCase() === String(data.code || code).toUpperCase()) {
               let tenantChanged = false;
+              if (activeTenant.plan !== planId) {
+                activeTenant.plan = planId;
+                tenantChanged = true;
+              }
               if (data.washType && ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) && activeTenant.washType !== data.washType) {
                 activeTenant.washType = data.washType;
                 appState.config.washType = data.washType;
@@ -172,8 +185,7 @@
         tenantsRegistry = [...DEFAULT_TENANTS];
       }
 
-      // Sincronización silenciosa de plan en segundo plano si hay red
-      checkSystemLicenseWithServer(false);
+      // La sincronización de licencia se ejecuta con la sede ya autenticada en executeLoginSuccess()
     }
 
     function checkAuthRouteOrSession() {
@@ -282,6 +294,7 @@
             }
 
             const remoteWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) ? data.washType : 'mixto';
+            const remotePlan = (data.plan && PLAN_TIERS[data.plan]) ? data.plan : 'express';
             if (tenant) {
               tenant.name = data.name || tenant.name;
               tenant.city = data.city || tenant.city;
@@ -289,6 +302,7 @@
               if (data.cajeroPin) tenant.cajeroPin = data.cajeroPin;
               tenant.orgId = data.orgId || tenant.orgId || tenant.code;
               tenant.washType = remoteWashType;
+              tenant.plan = remotePlan;
             } else {
               tenant = {
                 id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
@@ -302,7 +316,8 @@
                 active: true,
                 adminPin: data.adminPin || '1234',
                 cajeroPin: data.cajeroPin || '0000',
-                washType: remoteWashType
+                washType: remoteWashType,
+                plan: remotePlan
               };
               tenantsRegistry.push(tenant);
             }
@@ -566,6 +581,7 @@
       lastUserActivityTime = Date.now();
       isScreenLocked = false;
       startInactivityWatchdog();
+      checkSystemLicenseWithServer(false);
     }
 
     
