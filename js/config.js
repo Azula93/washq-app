@@ -3,9 +3,9 @@
  * Define los planes de licencia, tenants iniciales, catálogo y estructura base de appState.
  */
 
-const WASHQ_APP_VERSION = 'v6.0.2';
+const WASHQ_APP_VERSION = 'v6.0.3';
 const WASHQ_BUILD_DATE = '28-Nov-2026';
-const WASHQ_CACHE_ID = 'washq-core-v6.0.2';
+const WASHQ_CACHE_ID = 'washq-core-v6.0.3';
 
 const DEFAULT_TENANTS = [
       {
@@ -40,7 +40,7 @@ const DEFAULT_TENANTS = [
         allowMultiSede: false,
         maxTenants: 1,
         maxDevices: 2,
-        maxWashers: 5,
+        maxWashers: 3,
         maxServices: 5,
         maxPaymentMethods: 2,
         maxExpenseCategories: 5,
@@ -57,7 +57,7 @@ const DEFAULT_TENANTS = [
         allowBackup: false,
         allowInactivityLock: false,
         allowBusinessNameEdit: false,
-        description: 'Plan Básico (1 Sede, 2 Equipos, Hasta 5 Operarios y 5 Servicios)'
+        description: 'Plan Básico (1 Sede, 2 Equipos, Hasta 3 Operarios y 5 Servicios)'
       },
       pro: {
         id: 'pro',
@@ -66,7 +66,7 @@ const DEFAULT_TENANTS = [
         allowMultiSede: true,
         maxTenants: 3,
         maxDevices: 3,
-        maxWashers: 8,
+        maxWashers: 5,
         maxServices: 10,
         maxPaymentMethods: 5,
         maxExpenseCategories: 10,
@@ -83,7 +83,7 @@ const DEFAULT_TENANTS = [
         allowBackup: true,
         allowInactivityLock: false,
         allowBusinessNameEdit: true,
-        description: 'Plan Turbo (Hasta 3 Sedes, 3 Equipos, 8 Operarios, Resumen, Excel y Backup)'
+        description: 'Plan Turbo (Hasta 3 Sedes, 3 Equipos, 5 Operarios, Resumen, Excel y Backup)'
       },
       elite: {
         id: 'elite',

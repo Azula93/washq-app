@@ -527,8 +527,8 @@
         <label class="form-label">Plan Asignado</label>
         <select id="newTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('new')">
           <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
-          <option value="pro" selected>Plan Turbo ($690.000 COP / Hasta 3 Sedes / 8 Operarios)</option>
-          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 5 Operarios)</option>
+          <option value="pro" selected>Plan Turbo ($690.000 COP / Hasta 3 Sedes / 5 Operarios)</option>
+          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 3 Operarios)</option>
         </select>
       </div>
 
@@ -608,8 +608,8 @@
         <label class="form-label">Plan del Software</label>
         <select id="editTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('edit')">
           <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
-          <option value="pro">Plan Turbo ($690.000 COP / Hasta 3 Sedes / 8 Operarios)</option>
-          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 5 Operarios)</option>
+          <option value="pro">Plan Turbo ($690.000 COP / Hasta 3 Sedes / 5 Operarios)</option>
+          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 3 Operarios)</option>
         </select>
       </div>
 
@@ -885,8 +885,8 @@
             <td>
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <select id="selPlan_${safeCode}" class="plan-select">
-                  <option value="express" ${safePlan === 'express' ? 'selected' : ''}>Básico (1 Sede / 2 Equipos / 5 Op.)</option>
-                  <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Turbo (3 Sedes / 3 Equipos / 8 Op.)</option>
+                  <option value="express" ${safePlan === 'express' ? 'selected' : ''}>Básico (1 Sede / 2 Equipos / 3 Op.)</option>
+                  <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Turbo (3 Sedes / 3 Equipos / 5 Op.)</option>
                   <option value="elite" ${safePlan === 'elite' ? 'selected' : ''}>Full (Ilimitado / 5 Equipos)</option>
                 </select>
                 <button class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.76rem;" onclick="savePlanChange('${safeCode}')">Actualizar Plan</button>

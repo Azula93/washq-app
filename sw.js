@@ -29,7 +29,7 @@ if (isLocalhost) {
   });
 } else {
   // Configuración de Producción PWA Offline
-  const CACHE_NAME = 'washq-core-v6.0.2';
+  const CACHE_NAME = 'washq-core-v6.0.3';
   const CORE_ASSETS = [
     '/',
     '/index.html',

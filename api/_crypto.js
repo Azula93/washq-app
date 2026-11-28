@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const PLAN_RANK = { express: 1, pro: 2, elite: 3 };
 const MAX_DEVICES_BY_PLAN = { express: 2, pro: 3, elite: 5 };
 const MAX_TENANTS_BY_PLAN = { express: 1, pro: 3, elite: 999 };
-const MAX_WASHERS_BY_PLAN = { express: 5, pro: 8, elite: 999 };
+const MAX_WASHERS_BY_PLAN = { express: 3, pro: 5, elite: 999 };
 
 // Clave pública correspondiente al par ECDSA P-256 (JWK)
 const PUBLIC_KEY_JWK = {
