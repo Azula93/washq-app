@@ -79,7 +79,7 @@
           }
         });
         if (updated) {
-          localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+          persistTenantsRegistry();
           renderAdminSedesList();
         }
       } catch (e) {}
@@ -128,8 +128,9 @@
 
         if (!resp.ok) {
           if (data && (data.errorCode === 'TENANT_INACTIVE' || data.errorCode === 'MAX_DEVICES_REACHED')) {
-            localStorage.removeItem('washq_active_session');
+            clearActiveSession();
             localStorage.removeItem('washq_signed_license_' + String(code).toUpperCase());
+            if (typeof idbDeleteSystem === 'function') idbDeleteSystem('signed_license_' + String(code).toUpperCase());
             if (typeof verifiedLicenseState !== 'undefined') verifiedLicenseState = null;
             activeTenant = null;
             appState.tenantId = null;
@@ -173,8 +174,8 @@
               tenantChanged = true;
             }
             if (tenantChanged) {
-              localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
-              saveToStorage();
+              persistTenantsRegistry();
+              saveToStorage({ type: 'meta' });
             }
           }
 
@@ -242,20 +243,53 @@
       return 'washq_tenant_' + (tId || 'cali-express') + '_db';
     }
 
-    function initTenantsRegistry() {
+    function persistTenantsRegistry() {
       try {
-        const saved = localStorage.getItem('washq_tenants_registry');
-        if (saved) {
-          tenantsRegistry = JSON.parse(saved);
+        localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+      } catch (e) {}
+      if (typeof idbSetSystem === 'function') {
+        idbSetSystem('tenants_registry', tenantsRegistry);
+      }
+    }
+
+    function persistActiveSession(sessionObj, lastCode) {
+      try {
+        localStorage.setItem('washq_active_session', JSON.stringify(sessionObj));
+        if (lastCode) localStorage.setItem('washq_last_tenant_code', lastCode);
+      } catch (e) {}
+      if (typeof idbSetSystem === 'function') {
+        idbSetSystem('active_session', sessionObj);
+        if (lastCode) idbSetSystem('last_tenant_code', lastCode);
+      }
+    }
+
+    function clearActiveSession() {
+      try { localStorage.removeItem('washq_active_session'); } catch (e) {}
+      if (typeof idbDeleteSystem === 'function') idbDeleteSystem('active_session');
+    }
+
+    async function initTenantsRegistry() {
+      try {
+        let loaded = null;
+        if (typeof idbGetSystem === 'function') {
+          const fromIdb = await idbGetSystem('tenants_registry');
+          if (Array.isArray(fromIdb) && fromIdb.length > 0) loaded = fromIdb;
+        }
+        if (!loaded) {
+          const saved = localStorage.getItem('washq_tenants_registry');
+          if (saved) loaded = JSON.parse(saved);
+        }
+        if (Array.isArray(loaded) && loaded.length > 0) {
+          tenantsRegistry = loaded;
           // Purga automática y silenciosa de sedes demo (Medellín y Bogotá)
           const cleaned = tenantsRegistry.filter(t => t.id !== 'medellin-detail' && t.id !== 'bogota-ecowash' && t.code !== 'MED-02' && t.code !== 'BOG-03');
           if (cleaned.length !== tenantsRegistry.length) {
             tenantsRegistry = cleaned.length > 0 ? cleaned : [...DEFAULT_TENANTS];
-            localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+            persistTenantsRegistry();
           }
         } else {
           tenantsRegistry = [...DEFAULT_TENANTS];
-          localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+          persistTenantsRegistry();
         }
       } catch (e) {
         tenantsRegistry = [...DEFAULT_TENANTS];
@@ -265,7 +299,7 @@
     }
 
     async function checkAuthRouteOrSession() {
-      initTenantsRegistry();
+      await initTenantsRegistry();
 
       const urlParams = new URLSearchParams(window.location.search);
       const urlCode = urlParams.get('codigo') || urlParams.get('code');
@@ -277,16 +311,22 @@
         }
       }
 
-      const savedSession = localStorage.getItem('washq_active_session');
-      if (savedSession) {
-        try {
-          const sess = JSON.parse(savedSession);
-          const found = tenantsRegistry.find(t => t.id === sess.tenantId);
-          if (found) {
-            await executeLoginSuccess(found, sess.role || 'admin', sess.washerId, sess.washerName, true);
-            return;
-          }
-        } catch (e) {}
+      let sess = null;
+      if (typeof idbGetSystem === 'function') {
+        sess = await idbGetSystem('active_session');
+      }
+      if (!sess) {
+        const savedSession = localStorage.getItem('washq_active_session');
+        if (savedSession) {
+          try { sess = JSON.parse(savedSession); } catch (e) {}
+        }
+      }
+      if (sess && sess.tenantId) {
+        const found = tenantsRegistry.find(t => t.id === sess.tenantId);
+        if (found) {
+          await executeLoginSuccess(found, sess.role || 'admin', sess.washerId, sess.washerName, true);
+          return;
+        }
       }
 
       showAuthScreen();
@@ -423,7 +463,7 @@
             tenantsRegistry.push(tenant);
           }
 
-          localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+          persistTenantsRegistry();
           if (errEl) errEl.style.display = 'none';
           await chooseTenantForLogin(tenant.id);
           return;
@@ -458,7 +498,7 @@
       if (nameEl) nameEl.textContent = tenant.name;
       if (locEl) locEl.textContent = tenant.city + ' • Código: ' + tenant.code;
 
-      loadTenantWashersForPicker(tenant.id);
+      await loadTenantWashersForPicker(tenant.id);
 
       document.getElementById('authStepTenant').style.display = 'none';
       document.getElementById('authStepProfile').style.display = 'block';
@@ -479,15 +519,22 @@
       if (errPin) errPin.style.display = 'none';
     }
 
-    function loadTenantWashersForPicker(tenantId) {
-      const storageKey = getTenantStorageKey(tenantId);
+    async function loadTenantWashersForPicker(tenantId) {
       let tempWashers = [...DEFAULT_WASHERS];
       try {
-        const saved = localStorage.getItem(storageKey) || (tenantId === 'cali-express' ? localStorage.getItem('washq_cali_db') : null);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.washers && parsed.washers.length > 0) {
-            tempWashers = parsed.washers;
+        if (typeof readTenantWashers === 'function') {
+          const idbWashers = await readTenantWashers(tenantId);
+          if (Array.isArray(idbWashers) && idbWashers.length > 0) {
+            tempWashers = idbWashers;
+          }
+        } else {
+          const storageKey = getTenantStorageKey(tenantId);
+          const saved = localStorage.getItem(storageKey) || (tenantId === 'cali-express' ? localStorage.getItem('washq_cali_db') : null);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed.washers && parsed.washers.length > 0) {
+              tempWashers = parsed.washers;
+            }
           }
         }
       } catch (e) {}
@@ -568,19 +615,24 @@
         const washerId = select ? select.value : null;
 
         const tenantId = activeTenant.id;
-        const storageKey = getTenantStorageKey(tenantId);
         let washers = [...DEFAULT_WASHERS];
         try {
-          const saved = localStorage.getItem(storageKey) || (tenantId === 'cali-express' ? localStorage.getItem('washq_cali_db') : null);
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            if (parsed.washers && parsed.washers.length > 0) washers = parsed.washers;
+          if (typeof readTenantWashers === 'function') {
+            const loadedWashers = await readTenantWashers(tenantId);
+            if (Array.isArray(loadedWashers) && loadedWashers.length > 0) washers = loadedWashers;
+          } else {
+            const storageKey = getTenantStorageKey(tenantId);
+            const saved = localStorage.getItem(storageKey) || (tenantId === 'cali-express' ? localStorage.getItem('washq_cali_db') : null);
+            if (saved) {
+              const parsed = JSON.parse(saved);
+              if (parsed.washers && parsed.washers.length > 0) washers = parsed.washers;
+            }
           }
         } catch (e) {}
 
         const washer = washers.find(w => w.id === washerId);
         if (!washer) {
-          alert('Por favor selecciona un operario.');
+          showToast('Por favor selecciona un operario.', 'warning');
           return;
         }
 
@@ -659,16 +711,15 @@
       }
 
       if (remember) {
-        localStorage.setItem('washq_active_session', JSON.stringify({
+        persistActiveSession({
           tenantId: tenant.id,
           role: role,
           washerId: washerId,
           washerName: washerName
-        }));
-        localStorage.setItem('washq_last_tenant_code', tenant.code);
+        }, tenant.code);
       }
 
-      loadFromStorage(tenant.id);
+      await loadFromStorage(tenant.id);
 
       const liveDateEl = document.getElementById('currentLiveDate');
       if (liveDateEl) liveDateEl.textContent = `${tenant.name} · ${tenant.code}`;
@@ -682,6 +733,11 @@
       lastUserActivityTime = Date.now();
       isScreenLocked = false;
       if (typeof startInactivityWatchdog === 'function') startInactivityWatchdog();
+      if (typeof requestPersistentStorage === 'function') {
+        requestPersistentStorage().then(() => {
+          if (typeof renderStorageHealthStatus === 'function') renderStorageHealthStatus();
+        });
+      }
       checkSystemLicenseWithServer(false);
     }
 
@@ -907,10 +963,12 @@
       if (!confirmed) return;
 
       tenantsRegistry = tenantsRegistry.filter(t => t.id !== tenantId);
-      localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
-      try {
-        localStorage.removeItem(getTenantStorageKey(tenantId));
-      } catch (e) {}
+      persistTenantsRegistry();
+      if (typeof clearTenantStorage === 'function') {
+        await clearTenantStorage(tenantId);
+      } else {
+        try { localStorage.removeItem(getTenantStorageKey(tenantId)); } catch (e) {}
+      }
 
       showToast('Sede eliminada correctamente.', 'success');
       renderAdminSedesList();
@@ -929,7 +987,7 @@
         showToast('No puedes cambiar directamente a una sede de otro negocio independiente.', 'error');
         return;
       }
-      localStorage.removeItem('washq_active_session');
+      clearActiveSession();
       const authScreen = document.getElementById('authScreen');
       const appShell = document.getElementById('appShell');
       if (authScreen) authScreen.style.display = 'flex';
@@ -957,7 +1015,7 @@
         inactivityWatchdogInterval = null;
       }
       isScreenLocked = false;
-      localStorage.removeItem('washq_active_session');
+      clearActiveSession();
       activeTenant = null;
       appState.tenantId = null;
       showAuthScreen();
@@ -1148,22 +1206,42 @@
       }
 
       if (changed) {
-        saveToStorage();
+        saveToStorage({ type: 'meta' });
       }
     }
 
-    function loadFromStorage(tenantId) {
+    async function loadFromStorage(tenantId) {
       const tId = tenantId || (activeTenant ? activeTenant.id : (appState.tenantId || 'cali-express'));
       const tenantObj = tenantsRegistry.find(t => t.id === tId) || activeTenant;
       const freshBase = createDefaultAppState(tenantObj);
       try {
-        const storageKey = getTenantStorageKey(tId);
-        let saved = localStorage.getItem(storageKey);
-        if (!saved && tId === 'cali-express') {
-          saved = localStorage.getItem('washq_cali_db');
+        let parsed = null;
+        if (typeof loadTenantSnapshot === 'function') {
+          const snap = await loadTenantSnapshot(tId);
+          if (snap && snap.found && snap.meta) {
+            parsed = {
+              config: snap.meta.config || {},
+              services: snap.meta.services,
+              washers: snap.meta.washers,
+              paymentMethods: snap.meta.paymentMethods,
+              expenseCategories: snap.meta.expenseCategories,
+              roles: snap.meta.roles,
+              nextTicketNumber: snap.meta.nextTicketNumber,
+              orders: snap.orders || [],
+              expenses: snap.expenses || []
+            };
+          }
         }
-        if (saved) {
-          const parsed = JSON.parse(saved);
+        if (!parsed) {
+          const storageKey = getTenantStorageKey(tId);
+          let saved = localStorage.getItem(storageKey);
+          if (!saved && tId === 'cali-express') {
+            saved = localStorage.getItem('washq_cali_db');
+          }
+          if (saved) parsed = JSON.parse(saved);
+        }
+
+        if (parsed) {
           appState = {
             ...freshBase,
             ...parsed,
@@ -1188,7 +1266,7 @@
           if (tId === 'cali-express') {
             seedInitialOrders();
           }
-          saveToStorage();
+          saveToStorage({ type: 'full' });
         }
       } catch (e) {
         console.error('Error cargando storage:', e);
@@ -1196,7 +1274,10 @@
       }
     }
 
-    function saveToStorage() {
+    function saveToStorage(dirtyHint = { type: 'full' }) {
+      if (typeof enqueueSave === 'function') {
+        return enqueueSave(dirtyHint);
+      }
       try {
         const tId = appState.tenantId || (activeTenant ? activeTenant.id : 'cali-express');
         const storageKey = getTenantStorageKey(tId);

@@ -25,6 +25,7 @@ function getOrCreateDeviceId() {
       id = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
     }
     localStorage.setItem(key, id);
+    if (typeof idbSetSystem === 'function') idbSetSystem('device_id', id);
     return id;
   } catch (e) {
     return 'dev_fallback_' + Date.now().toString(36);
@@ -126,10 +127,14 @@ async function applyVerifiedLicenseToken(token, expectedCode) {
     return result;
   }
   verifiedLicenseState = { ...result.payload, token };
+  const normCode = String(result.payload.code).toUpperCase();
   try {
-    const storageKey = 'washq_signed_license_' + String(result.payload.code).toUpperCase();
+    const storageKey = 'washq_signed_license_' + normCode;
     localStorage.setItem(storageKey, token);
   } catch (e) {}
+  if (typeof idbSetSystem === 'function') {
+    idbSetSystem('signed_license_' + normCode, token);
+  }
   return result;
 }
 
@@ -140,7 +145,13 @@ async function hydrateVerifiedLicenseForCode(code) {
     return { valid: false, error: 'NO_CODE' };
   }
   try {
-    const token = localStorage.getItem('washq_signed_license_' + normCode);
+    let token = localStorage.getItem('washq_signed_license_' + normCode);
+    if (!token && typeof idbGetSystem === 'function') {
+      token = await idbGetSystem('signed_license_' + normCode);
+      if (token) {
+        try { localStorage.setItem('washq_signed_license_' + normCode, token); } catch (e) {}
+      }
+    }
     if (!token) {
       verifiedLicenseState = null;
       return { valid: false, error: 'NO_TOKEN' };

@@ -22,8 +22,8 @@
       if (splitGrid) splitGrid.style.gridTemplateColumns = isBasic ? '1fr' : '';
 
       // Filtrar estrictamente órdenes cobradas/entregadas y gastos de la jornada de HOY
-      const todayCollectedOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
-      const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
+      const todayCollectedOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o) && isOrderCollected(o));
+      const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
 
       const totalIngresos = todayCollectedOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
       const totalComisiones = todayCollectedOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
@@ -131,24 +131,30 @@
         return;
       }
 
+      const nowTs = Date.now();
+      let savedExpId = editId;
       if (editId) {
         const exp = appState.expenses.find(e => e.id === editId);
         if (exp) {
           exp.desc = desc;
           exp.category = cat;
           exp.amount = amt;
+          exp.updatedAt = nowTs;
         }
       } else {
+        savedExpId = 'exp_' + nowTs;
         appState.expenses.unshift({
-          id: 'exp_' + Date.now(),
+          id: savedExpId,
           desc: desc,
           category: cat,
           amount: amt,
-          date: Date.now()
+          date: nowTs,
+          updatedAt: nowTs,
+          deleted: false
         });
       }
 
-      saveToStorage();
+      saveToStorage({ type: 'expense', id: savedExpId });
       closeModal('modalExpense');
       renderAllViews();
     }
@@ -162,8 +168,12 @@
         type: 'danger'
       });
       if (confirmed) {
-        appState.expenses = appState.expenses.filter(e => e.id !== expId);
-        saveToStorage();
+        const exp = (appState.expenses || []).find(e => e.id === expId);
+        if (exp) {
+          exp.deleted = true;
+          exp.updatedAt = Date.now();
+          saveToStorage({ type: 'delete_expense', id: exp.id });
+        }
         renderAllViews();
         showToast('Gasto eliminado de caja.', 'info');
       }
@@ -187,7 +197,7 @@
       const tbody = document.getElementById('categoriesModalTableBody');
       tbody.innerHTML = '';
       appState.expenseCategories.forEach(cat => {
-        const count = appState.expenses.filter(e => e.category === cat).length;
+        const count = appState.expenses.filter(e => !e.deleted && e.category === cat).length;
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><strong>${escapeHtml(cat)}</strong> <small style="color:var(--text-muted);">(${count} gastos asociados)</small></td>
@@ -220,7 +230,7 @@
         const clean = name.trim();
         if (!appState.expenseCategories.includes(clean)) {
           appState.expenseCategories.push(clean);
-          saveToStorage();
+          saveToStorage({ type: 'meta' });
           populateExpenseCategoriesDropdown(clean);
           renderCategoriesModalTable();
           renderExpenseCategoriesConfig();
@@ -242,7 +252,7 @@
       if (!appState.expenseCategories.includes(val)) {
         appState.expenseCategories.push(val);
         input.value = '';
-        saveToStorage();
+        saveToStorage({ type: 'meta' });
         renderCategoriesModalTable();
         renderExpenseCategoriesConfig();
         populateExpenseCategoriesDropdown();
@@ -262,10 +272,14 @@
         const idx = appState.expenseCategories.indexOf(oldCat);
         if (idx !== -1) {
           appState.expenseCategories[idx] = clean;
+          const nowTs = Date.now();
           appState.expenses.forEach(e => {
-            if (e.category === oldCat) e.category = clean;
+            if (e.category === oldCat) {
+              e.category = clean;
+              e.updatedAt = nowTs;
+            }
           });
-          saveToStorage();
+          saveToStorage({ type: 'full' });
           renderCategoriesModalTable();
           renderExpenseCategoriesConfig();
           renderAllViews();
@@ -284,7 +298,7 @@
       });
       if (confirmed) {
         appState.expenseCategories = appState.expenseCategories.filter(c => c !== cat);
-        saveToStorage();
+        saveToStorage({ type: 'meta' });
         renderCategoriesModalTable();
         renderExpenseCategoriesConfig();
         renderAllViews();
@@ -328,8 +342,8 @@
         showToast('La exportación a Excel está disponible desde el Plan Turbo.', 'warning');
         return;
       }
-      const todayOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
-      const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
+      const todayOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o) && isOrderCollected(o));
+      const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
 
       if (typeof XLSX !== 'undefined') {
         const fechaHoy = new Date().toISOString().slice(0, 10);
@@ -415,8 +429,8 @@
     }
 
     function exportCajaReportCSVFallback() {
-      const todayOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
-      const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
+      const todayOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o) && isOrderCollected(o));
+      const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
       let csv = 'Tipo;Concepto / Placa;Monto COP;Metodo / Categoria\n';
       todayOrders.forEach(o => {
         csv += `Ingreso;"${o.plate} - ${o.serviceName}";${o.price};${resolvePaymentMethodName(o.paymentMethod)}\n`;
@@ -440,8 +454,8 @@
       const todayStr = new Date().toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
       const timeStr = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
 
-      const todayOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
-      const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
+      const todayOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o) && isOrderCollected(o));
+      const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
 
       const totalVehiculos = todayOrders.length;
       const totalIngresos = todayOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);

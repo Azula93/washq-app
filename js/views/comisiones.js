@@ -30,8 +30,8 @@
           return;
         }
 
-        const myDeliveredOrders = appState.orders.filter(o => o.washerId === myProfile.id && o.status === 'entregado' && !o.commissionSettledAt);
-        const myActiveOrders = appState.orders.filter(o => o.washerId === myProfile.id && (o.status === 'lavando' || o.status === 'espera'));
+        const myDeliveredOrders = appState.orders.filter(o => !o.deleted && o.washerId === myProfile.id && o.status === 'entregado' && !o.commissionSettledAt);
+        const myActiveOrders = appState.orders.filter(o => !o.deleted && o.washerId === myProfile.id && (o.status === 'lavando' || o.status === 'espera'));
         const myTotalCommission = myDeliveredOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
 
         const card = document.createElement('div');
@@ -115,7 +115,7 @@
       if (btnNewWasher) btnNewWasher.style.display = appState.currentRole === 'admin' ? 'inline-flex' : 'none';
 
       appState.washers.forEach(w => {
-        const washerOrders = appState.orders.filter(o => o.washerId === w.id && o.status === 'entregado' && !o.commissionSettledAt);
+        const washerOrders = appState.orders.filter(o => !o.deleted && o.washerId === w.id && o.status === 'entregado' && !o.commissionSettledAt);
         const totalComm = washerOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
 
         const card = document.createElement('div');
@@ -255,7 +255,7 @@
         });
       }
 
-      saveToStorage();
+      saveToStorage({ type: 'meta' });
       closeModal('modalWasher');
       renderAllViews();
     }
@@ -276,7 +276,7 @@
       });
       if (confirmed) {
         appState.washers = appState.washers.filter(w => w.id !== wId);
-        saveToStorage();
+        saveToStorage({ type: 'meta' });
         renderAllViews();
         showToast('Operario ' + washer.name + ' eliminado.', 'info');
       }
@@ -296,7 +296,7 @@
       const washer = appState.washers.find(w => w.id === wId);
       if (washer) {
         washer.active = !washer.active;
-        saveToStorage();
+        saveToStorage({ type: 'meta' });
         renderAllViews();
       }
     }
@@ -319,12 +319,15 @@
       });
       if (confirmed) {
         const settledAt = Date.now();
+        const settledIds = [];
         appState.orders.forEach(o => {
-          if (o.washerId === wId && o.status === 'entregado' && !o.commissionSettledAt) {
+          if (!o.deleted && o.washerId === wId && o.status === 'entregado' && !o.commissionSettledAt) {
             o.commissionSettledAt = settledAt;
+            o.updatedAt = settledAt;
+            settledIds.push(o.id);
           }
         });
-        saveToStorage();
+        saveToStorage({ type: 'orders_batch', ids: settledIds });
         renderAllViews();
         showToast('Liquidación de ' + formatCOP(amount) + ' pagada y registrada para ' + name + '.', 'success');
       }

@@ -31,11 +31,13 @@
 
       // Filtrar órdenes cobradas/entregadas en el período actual y anterior
       const currentOrders = (appState.orders || []).filter(o => {
+        if (o.deleted) return false;
         const time = o.createdAt || 0;
         return isOrderCollected(o) && time >= currentStart && time <= currentEnd;
       });
 
       const prevOrders = (appState.orders || []).filter(o => {
+        if (o.deleted) return false;
         const time = o.createdAt || 0;
         return isOrderCollected(o) && time >= prevStart && time <= prevEnd;
       });
@@ -46,6 +48,7 @@
 
       const currentExpenses = (appState.expenses || [])
         .filter(e => {
+          if (e.deleted) return false;
           const ts = getExpenseTimestamp(e);
           return ts >= currentStart && ts <= currentEnd;
         })
@@ -138,10 +141,10 @@
       }
 
       // Filtrar estrictamente las órdenes correspondientes al día de HOY
-      const todayOrders = (appState.orders || []).filter(isOrderToday);
+      const todayOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o));
 
       // Vehículos activos en patio en este momento (espera o lavando)
-      const activePatioOrders = (appState.orders || []).filter(o => o.status === 'espera' || o.status === 'lavando');
+      const activePatioOrders = (appState.orders || []).filter(o => !o.deleted && (o.status === 'espera' || o.status === 'lavando'));
       const activeCount = activePatioOrders.length;
       document.getElementById('badgeActivePatio').textContent = activeCount;
       document.getElementById('overviewActiveVehiclesCount').textContent = `${activeCount} en Proceso`;
@@ -261,7 +264,7 @@
 
       // Filtrar órdenes cobradas dentro del rango del período
       const targetOrders = (appState.orders || []).filter(o => {
-        if (!o || !o.createdAt || !isOrderCollected(o) || !o.paymentMethod) return false;
+        if (!o || o.deleted || !o.createdAt || !isOrderCollected(o) || !o.paymentMethod) return false;
         return o.createdAt >= periodStartTs && o.createdAt <= nowTs;
       });
 
@@ -334,7 +337,7 @@
       const chartEl = document.getElementById('overviewBayMatrixChart');
       const labelsEl = document.getElementById('overviewBayMatrixLabels');
 
-      const allOrders = appState.orders || [];
+      const allOrders = (appState.orders || []).filter(o => o && !o.deleted);
       const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
       const now = new Date();
       const todayDayIdx = now.getDay(); // 0 = Dom .. 6 = Sáb

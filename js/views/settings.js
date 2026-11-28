@@ -129,7 +129,7 @@
         });
       }
 
-      saveToStorage();
+      saveToStorage({ type: 'meta' });
       closeModal('modalService');
       renderAllViews();
     }
@@ -146,7 +146,7 @@
       });
       if (confirmed) {
         appState.services = appState.services.filter(s => s.id !== sId);
-        saveToStorage();
+        saveToStorage({ type: 'meta' });
         renderAllViews();
         showToast('Servicio eliminado.', 'info');
       }
@@ -220,7 +220,7 @@
         name: name.trim(),
         icon
       });
-      saveToStorage();
+      saveToStorage({ type: 'meta' });
       renderAllViews();
       showToast('Método de pago añadido.', 'success');
     }
@@ -238,7 +238,7 @@
       if (!newName || !newName.trim()) return;
 
       pm.name = newName.trim();
-      saveToStorage();
+      saveToStorage({ type: 'meta' });
       renderAllViews();
       showToast('Método de pago actualizado.', 'success');
     }
@@ -255,7 +255,7 @@
       });
       if (confirmed) {
         appState.paymentMethods = appState.paymentMethods.filter(p => p.id !== pmId);
-        saveToStorage();
+        saveToStorage({ type: 'meta' });
         renderAllViews();
         showToast('Método de pago retirado.', 'info');
       }
@@ -313,6 +313,36 @@
 
       renderAdminSedesList();
       renderLicenseInfo();
+      renderStorageHealthStatus();
+    }
+
+    function renderStorageHealthStatus() {
+      const engineEl = document.getElementById('lblStorageEngine');
+      const persistEl = document.getElementById('lblStoragePersistence');
+      if (!engineEl && !persistEl) return;
+
+      const health = typeof washqStorageHealth !== 'undefined' ? washqStorageHealth : null;
+      const idbOn = Boolean(health && health.idbAvailable);
+      const activeOrdersCount = (appState.orders || []).filter(o => !o.deleted).length;
+
+      if (engineEl) {
+        engineEl.textContent = idbOn
+          ? `IndexedDB (${activeOrdersCount} órdenes)`
+          : `localStorage (${activeOrdersCount} órdenes)`;
+      }
+      if (persistEl) {
+        if (health && health.persisted) {
+          const usedMb = health.usageBytes ? (health.usageBytes / (1024 * 1024)).toFixed(1) : '0.0';
+          persistEl.textContent = `Protegido (${usedMb} MB)`;
+          persistEl.style.color = 'var(--status-success)';
+        } else if (idbOn) {
+          persistEl.textContent = 'Activo (Estándar)';
+          persistEl.style.color = 'var(--text-title)';
+        } else {
+          persistEl.textContent = 'Modo Respaldo';
+          persistEl.style.color = 'var(--status-warning)';
+        }
+      }
     }
 
     function saveBusinessConfig() {
@@ -335,7 +365,7 @@
         appState.config.lockTimeoutMinutes = Number(lockSel.value);
       }
 
-      saveToStorage();
+      saveToStorage({ type: 'meta' });
       renderAdminSedesList();
       if (typeof renderOverview === 'function' && plan.allowOverview !== false) renderOverview();
       showToast('Configuración guardada exitosamente.', 'success');
@@ -348,15 +378,15 @@
         return;
       }
       const backupPayload = {
-        appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v5.3.6',
+        appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.1.0',
         exportedAt: new Date().toISOString(),
         config: appState.config,
         services: appState.services,
         washers: appState.washers,
         paymentMethods: appState.paymentMethods,
         expenseCategories: appState.expenseCategories,
-        orders: appState.orders,
-        expenses: appState.expenses,
+        orders: (appState.orders || []).filter(o => !o.deleted),
+        expenses: (appState.expenses || []).filter(e => !e.deleted),
         nextTicketNumber: appState.nextTicketNumber
       };
       const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -408,7 +438,7 @@
                 tenantId: currentTenantId,
                 currentRole: currentRole
               };
-              saveToStorage();
+              await saveToStorage({ type: 'full' });
               renderAllViews();
               showToast('Copia de seguridad restaurada exitosamente.', 'success');
             }
@@ -434,7 +464,11 @@
       if (confirmed) {
         localStorage.removeItem('washq_cali_db');
         if (appState.tenantId) {
-          localStorage.removeItem(getTenantStorageKey(appState.tenantId));
+          if (typeof clearTenantStorage === 'function') {
+            await clearTenantStorage(appState.tenantId);
+          } else {
+            localStorage.removeItem(getTenantStorageKey(appState.tenantId));
+          }
         }
         location.reload();
       }

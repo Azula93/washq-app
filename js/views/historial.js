@@ -26,6 +26,7 @@
       const minCutoffTs = maxDays > 0 ? (Date.now() - (maxDays * 24 * 3600 * 1000)) : 0;
 
       const filtered = (appState.orders || []).filter(o => {
+        if (o.deleted) return false;
         if (isOperario && appState.currentWasherId && o.washerId !== appState.currentWasherId) return false;
         if (minCutoffTs > 0 && (o.createdAt || 0) < minCutoffTs) return false;
         if (!filter) return true;
@@ -98,13 +99,14 @@
         showToast('La exportación a Excel está disponible desde el Plan Turbo.', 'warning');
         return;
       }
-      if (!appState.orders || appState.orders.length === 0) {
-        alert('No hay órdenes registradas para exportar.');
+      const activeOrders = (appState.orders || []).filter(o => !o.deleted);
+      if (activeOrders.length === 0) {
+        showToast('No hay órdenes registradas para exportar.', 'warning');
         return;
       }
 
       if (typeof XLSX !== 'undefined') {
-        const rows = appState.orders.map(o => {
+        const rows = activeOrders.map(o => {
           const d = o.createdAt ? new Date(o.createdAt) : new Date();
           const fechaStr = d.toLocaleDateString('es-CO', { year: 'numeric', month: '2-digit', day: '2-digit' });
           const horaStr = d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
@@ -171,7 +173,7 @@
           const d = new Date(sundayDate.getFullYear(), sundayDate.getMonth(), sundayDate.getDate() + i);
           const startTs = d.getTime();
           const endTs = startTs + (24 * 3600 * 1000) - 1;
-          const dayOrders = appState.orders.filter(o => o.createdAt >= startTs && o.createdAt <= endTs);
+          const dayOrders = activeOrders.filter(o => o.createdAt >= startTs && o.createdAt <= endTs);
           const ing = dayOrders.reduce((s, o) => s + (Number(o.price) || 0), 0);
           const com = dayOrders.reduce((s, o) => s + (Number(o.commission) || 0), 0);
           weeklyRows.push({
@@ -213,7 +215,7 @@
 
     function exportHistoryCSVFallback() {
       let csv = 'Ticket;Fecha;Hora;Placa;Tipo;Servicio;Operario;Precio COP;Comision COP;Ganancia COP;Metodo;Estado;Telefono;Notas\n';
-      appState.orders.forEach(o => {
+      (appState.orders || []).filter(o => !o.deleted).forEach(o => {
         const d = o.createdAt ? new Date(o.createdAt) : new Date();
         const fStr = d.toLocaleDateString('es-CO');
         const hStr = d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });

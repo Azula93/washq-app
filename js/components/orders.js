@@ -109,8 +109,9 @@
       order.paymentMethod = document.getElementById('editOrderPaymentMethodSelect').value || null;
       order.phone = document.getElementById('editOrderPhone').value.trim();
       order.notes = document.getElementById('editOrderNotes').value.trim();
+      order.updatedAt = Date.now();
 
-      saveToStorage();
+      saveToStorage({ type: 'order', id: order.id });
       closeModal('modalEditOrder');
       renderAllViews();
     }
@@ -136,8 +137,9 @@
         type: 'danger'
       });
       if (confirmed) {
-        appState.orders = appState.orders.filter(o => o.id !== orderId);
-        saveToStorage();
+        order.deleted = true;
+        order.updatedAt = Date.now();
+        saveToStorage({ type: 'delete_order', id: order.id });
         renderAllViews();
         showToast('Vehículo ' + order.plate + ' eliminado del sistema.', 'info');
       }
@@ -277,8 +279,9 @@
 
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCustomerFields: true };
       const allowCust = plan.allowCustomerFields !== false;
+      const nowTs = Date.now();
       const newOrder = {
-        id: 'ord_' + Date.now(),
+        id: 'ord_' + nowTs,
         ticketNumber: nextTicket,
         plate: plate,
         vehicleType: appState.selectedVehicleType,
@@ -288,9 +291,11 @@
         washerId: washer ? washer.id : null,
         washerName: washer ? washer.name : null,
         commission: commVal,
-        createdAt: Date.now(),
+        createdAt: nowTs,
+        updatedAt: nowTs,
+        deleted: false,
         estimatedDuration: service.duration,
-        estimatedDelivery: Date.now() + (service.duration * 60000),
+        estimatedDelivery: nowTs + (service.duration * 60000),
         status: 'espera',
         phone: allowCust && document.getElementById('orderPhoneInput') ? document.getElementById('orderPhoneInput').value.trim() : '',
         notes: allowCust && document.getElementById('orderNotesInput') ? document.getElementById('orderNotesInput').value.trim() : '',
@@ -298,7 +303,7 @@
       };
 
       appState.orders.unshift(newOrder);
-      saveToStorage();
+      saveToStorage({ type: 'order', id: newOrder.id, updateMeta: true });
       closeModal('modalNewOrder');
       renderAllViews();
       setTimeout(() => {
@@ -335,10 +340,12 @@
       const order = appState.orders.find(o => o.id === orderId);
 
       if (order) {
+        const nowTs = Date.now();
         order.status = 'entregado';
         order.paymentMethod = pm;
-        order.completedAt = Date.now();
-        saveToStorage();
+        order.completedAt = nowTs;
+        order.updatedAt = nowTs;
+        saveToStorage({ type: 'order', id: order.id });
         closeModal('modalCheckout');
         renderAllViews();
       }

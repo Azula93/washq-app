@@ -132,7 +132,7 @@
     }
 
     function updateSidebarActiveCounters() {
-      const activePatioOrders = (appState.orders || []).filter(o => o.status === 'espera' || o.status === 'lavando');
+      const activePatioOrders = (appState.orders || []).filter(o => !o.deleted && (o.status === 'espera' || o.status === 'lavando'));
       const activeCount = activePatioOrders.length;
       const badgeEl = document.getElementById('badgeActivePatio');
       const capEl = document.getElementById('sidebarPatioCapacity');
@@ -224,7 +224,7 @@
       }
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js?v=6.0.5')
+        navigator.serviceWorker.register('./sw.js?v=6.1.0')
           .then((reg) => {
             console.log('[WashQ PWA] Service Worker registrado en alcance:', reg.scope);
             reg.update();
@@ -328,9 +328,12 @@
     }
 
 // Inicialización de la aplicación al cargar el DOM
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
-  checkAuthRouteOrSession();
+  if (typeof initStorage === 'function') {
+    await initStorage();
+  }
+  await checkAuthRouteOrSession();
   initPwaInstallPrompt();
   registerPwaServiceWorker();
   updatePwaSyncStatus();

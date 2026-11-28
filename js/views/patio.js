@@ -30,6 +30,7 @@
       // En Zona de Lavado: mostrar siempre los activos (espera, lavando, listo),
       // y en "Entregados Hoy" filtrar estrictamente los entregados en la fecha actual.
       const visiblePatioOrders = (appState.orders || []).filter(order => {
+        if (order.deleted) return false;
         if (order.status === 'entregado') {
           return isDeliveredToday(order);
         }
@@ -166,7 +167,8 @@
       const order = appState.orders.find(o => o.id === orderId);
       if (order) {
         order.status = nextStatus;
-        saveToStorage();
+        order.updatedAt = Date.now();
+        saveToStorage({ type: 'order', id: order.id });
         renderAllViews();
       }
     }
