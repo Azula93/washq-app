@@ -202,14 +202,20 @@
       });
     }
 
-    function promptNewCategory() {
+    async function promptNewCategory() {
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxExpenseCategories: 999, name: 'WashQ' };
       const maxCats = plan.maxExpenseCategories || 999;
       if ((appState.expenseCategories || []).length >= maxCats) {
         showToast(`Tu ${plan.name} permite máximo ${maxCats} categorías de gasto. Elimina una para crear otra o actualiza tu plan.`, 'warning');
         return;
       }
-      const name = prompt('Escribe el nombre del nuevo tipo de gasto (ej: Seguro, Arriendo, Nómina, etc.):');
+      const name = await showInputDialog({
+        title: 'Nuevo Tipo de Gasto',
+        subtitle: 'Crea una categoría para clasificar salidas de caja.',
+        label: 'Nombre de la categoría',
+        placeholder: 'Ej: Jabón, Arriendo, Servicios, Nómina...',
+        confirmText: 'Añadir Categoría'
+      });
       if (name && name.trim()) {
         const clean = name.trim();
         if (!appState.expenseCategories.includes(clean)) {
@@ -218,6 +224,7 @@
           populateExpenseCategoriesDropdown(clean);
           renderCategoriesModalTable();
           renderExpenseCategoriesConfig();
+          showToast('Categoría añadida.', 'success');
         }
       }
     }
@@ -242,8 +249,14 @@
       }
     }
 
-    function promptEditCategory(oldCat) {
-      const newCat = prompt(`Editar nombre de la categoría "${oldCat}":`, oldCat);
+    async function promptEditCategory(oldCat) {
+      const newCat = await showInputDialog({
+        title: 'Editar Categoría de Gasto',
+        subtitle: `Renombra "${oldCat}" en tus registros de caja.`,
+        label: 'Nuevo nombre',
+        defaultValue: oldCat,
+        confirmText: 'Guardar Cambios'
+      });
       if (newCat && newCat.trim() && newCat !== oldCat) {
         const clean = newCat.trim();
         const idx = appState.expenseCategories.indexOf(oldCat);
@@ -256,6 +269,7 @@
           renderCategoriesModalTable();
           renderExpenseCategoriesConfig();
           renderAllViews();
+          showToast('Categoría actualizada.', 'success');
         }
       }
     }

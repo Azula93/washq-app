@@ -457,8 +457,12 @@
 
       const plan = getActivePlan();
       const cajeroCard = document.getElementById('authRoleCard-cajero');
+      const rolesGrid = document.getElementById('authRolesGrid');
       if (cajeroCard) {
         cajeroCard.style.display = plan.allowCajero === false ? 'none' : '';
+      }
+      if (rolesGrid) {
+        rolesGrid.style.gridTemplateColumns = plan.allowCajero === false ? 'repeat(2, 1fr)' : '';
       }
 
       selectLoginRole('admin');
@@ -803,13 +807,18 @@
 
     // Renderizado de sedes en la sección de administración (sedes adicionales solo se crean en Master)
     function renderAdminSedesList() {
+      const sedesSection = document.getElementById('adminSedesSection');
       const container = document.getElementById('adminSedesList');
-      if (!container) return;
+      const plan = getActivePlan();
+      const multiAllowed = isMultiSedeEnabled();
+
+      if (sedesSection) {
+        sedesSection.style.display = multiAllowed ? '' : 'none';
+      }
+      if (!container || !multiAllowed) return;
       container.innerHTML = '';
 
       const btnNuevaSede = document.getElementById('btnNuevaSede');
-      const plan = getActivePlan();
-      const multiAllowed = isMultiSedeEnabled();
       const visibleTenants = getOrgTenants();
       if (btnNuevaSede) {
         btnNuevaSede.style.display = 'none';

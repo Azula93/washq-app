@@ -189,37 +189,53 @@
       });
     }
 
-    function promptNewPaymentMethod() {
+    async function promptNewPaymentMethod() {
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxPaymentMethods: 999, name: 'WashQ' };
       const maxPm = plan.maxPaymentMethods || 999;
       if ((appState.paymentMethods || []).length >= maxPm) {
         showToast(`Tu ${plan.name} permite máximo ${maxPm} métodos de pago. Elimina uno o actualiza tu plan.`, 'warning');
         return;
       }
-      const name = prompt('Nombre del nuevo método de pago (ej: Tarjeta Débito, PSE, etc.):');
+      const name = await showInputDialog({
+        title: 'Nuevo Método de Pago',
+        subtitle: 'Agrega un canal de recaudo habilitado en caja.',
+        label: 'Nombre del método',
+        placeholder: 'Ej: Tarjeta Débito, PSE, Bre-B...',
+        confirmText: 'Añadir Método'
+      });
       if (!name || !name.trim()) return;
-      const icon = 'tarjeta';
+      const lower = name.toLowerCase();
+      const icon = lower.includes('efectivo') ? 'efectivo'
+        : (lower.includes('nequi') ? 'nequi'
+        : (lower.includes('davi') ? 'daviplata'
+        : (lower.includes('bancolombia') ? 'bancolombia' : 'tarjeta')));
 
       appState.paymentMethods.push({
         id: 'pm_' + Date.now(),
         name: name.trim(),
-        icon: icon.trim()
+        icon
       });
       saveToStorage();
       renderAllViews();
+      showToast('Método de pago añadido.', 'success');
     }
 
-    function promptEditPaymentMethod(pmId) {
+    async function promptEditPaymentMethod(pmId) {
       const pm = appState.paymentMethods.find(p => p.id === pmId);
       if (!pm) return;
-      const newName = prompt('Editar nombre del método de pago:', pm.name);
+      const newName = await showInputDialog({
+        title: 'Editar Método de Pago',
+        subtitle: 'Actualiza el nombre visible en caja y tickets.',
+        label: 'Nombre del método',
+        defaultValue: pm.name,
+        confirmText: 'Guardar Cambios'
+      });
       if (!newName || !newName.trim()) return;
-      const newIcon = prompt('Editar ícono / emoji:', pm.icon) || pm.icon;
 
       pm.name = newName.trim();
-      pm.icon = newIcon.trim();
       saveToStorage();
       renderAllViews();
+      showToast('Método de pago actualizado.', 'success');
     }
 
     async function deletePaymentMethod(pmId) {
@@ -248,16 +264,22 @@
         allowBackup: true
       };
 
+      const bizNameGroup = document.getElementById('configBizNameGroup');
       const bizNameEl = document.getElementById('configBizName');
       const bizNameHint = document.getElementById('configBizNameHint');
+      if (bizNameGroup) {
+        bizNameGroup.style.display = plan.allowBusinessNameEdit === false ? 'none' : '';
+      }
       if (bizNameEl) {
         bizNameEl.value = (appState.config.businessName || '').replace(/&bull;/g, '•');
         bizNameEl.disabled = plan.allowBusinessNameEdit === false;
       }
       if (bizNameHint) {
-        bizNameHint.style.display = plan.allowBusinessNameEdit === false ? 'block' : 'none';
+        bizNameHint.style.display = 'none';
       }
 
+      const washTypeGroup = document.getElementById('configWashTypeGroup');
+      if (washTypeGroup) washTypeGroup.style.display = 'none';
       const washTypeSel = document.getElementById('configWashType');
       if (washTypeSel) {
         washTypeSel.value = (activeTenant && activeTenant.washType) || appState.config.washType || 'mixto';

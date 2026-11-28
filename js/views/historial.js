@@ -26,6 +26,7 @@
       const minCutoffTs = maxDays > 0 ? (Date.now() - (maxDays * 24 * 3600 * 1000)) : 0;
 
       const filtered = (appState.orders || []).filter(o => {
+        if (isOperario && appState.currentWasherId && o.washerId !== appState.currentWasherId) return false;
         if (minCutoffTs > 0 && (o.createdAt || 0) < minCutoffTs) return false;
         if (!filter) return true;
         return (o.plate || '').toLowerCase().includes(filter) ||

@@ -88,7 +88,7 @@
         <p class="auth-subtitle">Selecciona tu perfil para ingresar al sistema.</p>
 
         <!-- Selector de Perfil -->
-        <div class="roles-selection-grid">
+        <div class="roles-selection-grid" id="authRolesGrid">
           <div class="role-login-card selected" id="authRoleCard-admin" onclick="selectLoginRole('admin')">
             <span class="role-card-icon" style="color: var(--accent-primary);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span>
             <div class="role-card-title">Administrador</div>
@@ -587,19 +587,18 @@
             <h3 class="card-title" style="margin-bottom: 4px;">Datos del Autolavado</h3>
             <p class="card-subtitle" style="margin-bottom: 16px;">Configura la información del ticket impreso</p>
 
-            <div class="form-group">
+            <div class="form-group" id="configBizNameGroup">
               <label class="form-label">Nombre del Negocio</label>
               <input type="text" id="configBizName" class="form-input">
               <small id="configBizNameHint" style="display: none; color: var(--text-muted); font-size: 0.72rem; margin-top: 4px;">En Plan Básico el nombre comercial se gestiona desde Kodiquett. Editable por el cliente desde Plan Turbo.</small>
             </div>
-            <div class="form-group">
+            <div class="form-group" id="configWashTypeGroup" style="display: none;">
               <label class="form-label">Especialidad del Autolavado</label>
               <select id="configWashType" class="form-select" disabled>
                 <option value="mixto">Mixto (Carros y Motos)</option>
                 <option value="solo_motos">Exclusivo Motos (Solo Motocicletas)</option>
                 <option value="solo_carros">Exclusivo Carros (Carros, Camionetas y Taxis)</option>
               </select>
-              <small style="color: var(--text-muted); font-size: 0.72rem; display: block; margin-top: 4px;">Definido por Kodiquett para tu sede. Si necesitas cambiarlo, solicítalo a soporte.</small>
             </div>
             <div class="form-group">
               <label class="form-label">Dirección / Sede</label>
@@ -1208,6 +1207,23 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <!-- MODAL DE CONFIRMACIÓN ELEGANTE WASHQ -->
+  <!-- MODAL 10B: DIÁLOGO DE ENTRADA ESTILIZADO (REEMPLAZA prompt() NATIVO) -->
+  <div class="modal-overlay" id="modalInputDialog" onclick="if(event.target===this) closeInputDialog(null)">
+    <div class="modal-sheet" style="max-width: 420px;" onclick="event.stopPropagation()">
+      <button class="modal-close-btn" onclick="closeInputDialog(null)">&times;</button>
+      <h3 class="modal-title" id="inputDialogTitle">Ingresar dato</h3>
+      <p class="modal-subtitle" id="inputDialogSubtitle" style="margin-bottom: 14px;"></p>
+      <div class="form-group">
+        <label class="form-label" id="inputDialogLabel">Nombre</label>
+        <input type="text" id="inputDialogField" class="form-input" autocomplete="off" onkeydown="if(event.key==='Enter') submitInputDialog()">
+      </div>
+      <div style="display: flex; gap: 10px; margin-top: 16px;">
+        <button type="button" class="confirm-dialog-cancel-btn" style="flex: 1;" onclick="closeInputDialog(null)">Cancelar</button>
+        <button type="button" class="modal-btn-primary" id="inputDialogConfirmBtn" style="flex: 1; margin-top: 0;" onclick="submitInputDialog()">Guardar</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="modalConfirmDialog" onclick="if(event.target===this) closeConfirmDialog(false)">
     <div class="modal-sheet" onclick="event.stopPropagation()">
       <div id="confirmDialogIconBox" class="confirm-dialog-icon-box">

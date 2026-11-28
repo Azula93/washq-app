@@ -525,7 +525,7 @@
 
       <div class="form-group">
         <label class="form-label">Plan Asignado</label>
-        <select id="newTenantPlan" class="form-select">
+        <select id="newTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('new')">
           <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
           <option value="pro" selected>Plan Turbo ($690.000 COP / Hasta 3 Sedes / 8 Operarios)</option>
           <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 5 Operarios)</option>
@@ -541,15 +541,18 @@
         </select>
       </div>
 
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" id="newTenantPinsGrid">
         <div class="form-group">
           <label class="form-label">PIN Administrador (4 dígitos)</label>
           <input type="text" id="newTenantAdminPin" class="form-input" placeholder="Ej: 4821" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
-        <div class="form-group">
+        <div class="form-group" id="newTenantCajeroPinGroup">
           <label class="form-label">PIN Cajero (4 dígitos)</label>
           <input type="text" id="newTenantCajeroPin" class="form-input" placeholder="Ej: 0000" maxlength="4" value="0000" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
+      </div>
+      <div id="newTenantOperarioPinNote" style="display: none; font-size: 0.74rem; color: var(--text-muted); margin-top: -8px; margin-bottom: 12px;">
+        Plan Básico usa perfiles <strong>Administrador</strong> y <strong>Operarios</strong> (sin Cajero). El PIN individual de cada operario lo configura el administrador en la app.
       </div>
 
       <div class="form-group">
@@ -603,7 +606,7 @@
 
       <div class="form-group">
         <label class="form-label">Plan del Software</label>
-        <select id="editTenantPlan" class="form-select">
+        <select id="editTenantPlan" class="form-select" onchange="toggleMasterCajeroPinFields('edit')">
           <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
           <option value="pro">Plan Turbo ($690.000 COP / Hasta 3 Sedes / 8 Operarios)</option>
           <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 5 Operarios)</option>
@@ -627,15 +630,18 @@
         </select>
       </div>
 
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" id="editTenantPinsGrid">
         <div class="form-group">
           <label class="form-label">PIN Administrador (4 dígitos)</label>
           <input type="text" id="editTenantAdminPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
-        <div class="form-group">
+        <div class="form-group" id="editTenantCajeroPinGroup">
           <label class="form-label">PIN Cajero (4 dígitos)</label>
           <input type="text" id="editTenantCajeroPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
         </div>
+      </div>
+      <div id="editTenantOperarioPinNote" style="display: none; font-size: 0.74rem; color: var(--text-muted); margin-top: -8px; margin-bottom: 12px;">
+        Plan Básico usa perfiles <strong>Administrador</strong> y <strong>Operarios</strong> (sin Cajero). El PIN individual de cada operario lo configura el administrador en Liquidación de Operarios.
       </div>
 
       <div class="form-group">
@@ -1018,6 +1024,17 @@
       });
     }
 
+    function toggleMasterCajeroPinFields(mode) {
+      const planEl = document.getElementById(mode === 'new' ? 'newTenantPlan' : 'editTenantPlan');
+      const gridEl = document.getElementById(mode === 'new' ? 'newTenantPinsGrid' : 'editTenantPinsGrid');
+      const cajeroGrp = document.getElementById(mode === 'new' ? 'newTenantCajeroPinGroup' : 'editTenantCajeroPinGroup');
+      const noteEl = document.getElementById(mode === 'new' ? 'newTenantOperarioPinNote' : 'editTenantOperarioPinNote');
+      const isBasic = planEl && planEl.value === 'express';
+      if (cajeroGrp) cajeroGrp.style.display = isBasic ? 'none' : '';
+      if (gridEl) gridEl.style.gridTemplateColumns = isBasic ? '1fr' : '1fr 1fr';
+      if (noteEl) noteEl.style.display = isBasic ? 'block' : 'none';
+    }
+
     function openNewTenantModal() {
       document.getElementById('newTenantCode').value = '';
       document.getElementById('newTenantName').value = '';
@@ -1029,6 +1046,7 @@
       document.getElementById('newTenantCajeroPin').value = '0000';
       document.getElementById('newTenantOrgId').value = '';
       document.getElementById('newTenantNote').value = '';
+      toggleMasterCajeroPinFields('new');
       document.getElementById('modalNewTenant').classList.add('active');
     }
 
@@ -1102,6 +1120,7 @@
       document.getElementById('editTenantCajeroPin').value = t.cajeroPin || '0000';
       document.getElementById('editTenantOrgId').value = (t.orgId && t.orgId !== t.code) ? t.orgId : '';
       document.getElementById('editTenantNote').value = '';
+      toggleMasterCajeroPinFields('edit');
       document.getElementById('modalEditTenant').classList.add('active');
     }
 

@@ -266,6 +266,54 @@
       }
     }
 
+    let inputDialogResolver = null;
+
+    function showInputDialog({ title = 'Ingresar dato', subtitle = '', label = 'Nombre', placeholder = '', defaultValue = '', confirmText = 'Guardar' } = {}) {
+      return new Promise((resolve) => {
+        inputDialogResolver = resolve;
+        const titleEl = document.getElementById('inputDialogTitle');
+        const subEl = document.getElementById('inputDialogSubtitle');
+        const lblEl = document.getElementById('inputDialogLabel');
+        const fieldEl = document.getElementById('inputDialogField');
+        const btnEl = document.getElementById('inputDialogConfirmBtn');
+
+        if (titleEl) titleEl.textContent = title;
+        if (subEl) {
+          subEl.textContent = subtitle;
+          subEl.style.display = subtitle ? 'block' : 'none';
+        }
+        if (lblEl) lblEl.textContent = label;
+        if (fieldEl) {
+          fieldEl.placeholder = placeholder;
+          fieldEl.value = defaultValue || '';
+        }
+        if (btnEl) btnEl.textContent = confirmText;
+
+        openModal('modalInputDialog');
+        setTimeout(() => {
+          if (fieldEl && typeof fieldEl.focus === 'function') {
+            fieldEl.focus();
+            fieldEl.select();
+          }
+        }, 80);
+      });
+    }
+
+    function submitInputDialog() {
+      const fieldEl = document.getElementById('inputDialogField');
+      const val = fieldEl ? fieldEl.value.trim() : '';
+      closeInputDialog(val);
+    }
+
+    function closeInputDialog(result) {
+      closeModal('modalInputDialog');
+      if (typeof inputDialogResolver === 'function') {
+        const resolver = inputDialogResolver;
+        inputDialogResolver = null;
+        resolver(result);
+      }
+    }
+
     function openModal(modalId) {
       document.getElementById(modalId).classList.add('active');
     }
