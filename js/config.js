@@ -29,38 +29,78 @@ const DEFAULT_TENANTS = [
     let selectedAuthRole = 'admin';
 
     // ==========================================================================
-    // SISTEMA CENTRAL DE LICENCIAS KODIQUETT (EXPRESS / PRO / ÉLITE)
+    // SISTEMA CENTRAL DE LICENCIAS KODIQUETT (BÁSICO / TURBO / FULL)
+    // Códigos internos preservados: express -> Básico, pro -> Turbo, elite -> Full
     // ==========================================================================
     const PLAN_TIERS = {
       express: {
         id: 'express',
-        name: 'WashQ Express',
-        badge: 'Plan Express',
+        name: 'WashQ Básico',
+        badge: 'Plan Básico',
         allowMultiSede: false,
         maxTenants: 1,
         maxWashers: 5,
-        allowThermalPrinter: false,
-        description: 'Plan Express (1 Sede, Hasta 5 Operarios, Caja Esencial)'
+        maxServices: 5,
+        maxPaymentMethods: 2,
+        maxExpenseCategories: 5,
+        historyMaxDays: 7,
+        allowThermalPrinter: true,
+        allowCajero: false,
+        allowOverview: false,
+        allowBayPerformance: false,
+        allowExcelExport: false,
+        allowWhatsAppReport: true,
+        allowCustomerFields: false,
+        allowBackup: false,
+        allowInactivityLock: false,
+        allowBusinessNameEdit: false,
+        description: 'Plan Básico (1 Sede, Hasta 5 Operarios, 5 Servicios, 2 Métodos de Pago)'
       },
       pro: {
         id: 'pro',
-        name: 'WashQ Pro',
-        badge: 'Plan Pro',
-        allowMultiSede: false,
-        maxTenants: 1,
-        maxWashers: 999,
-        allowThermalPrinter: false,
-        description: 'Plan Pro (1 Sede, Operarios Ilimitados, Cuadre WhatsApp)'
+        name: 'WashQ Turbo',
+        badge: 'Plan Turbo',
+        allowMultiSede: true,
+        maxTenants: 3,
+        maxWashers: 8,
+        maxServices: 10,
+        maxPaymentMethods: 5,
+        maxExpenseCategories: 10,
+        historyMaxDays: 0,
+        allowThermalPrinter: true,
+        allowCajero: true,
+        allowOverview: true,
+        allowBayPerformance: false,
+        allowExcelExport: true,
+        allowWhatsAppReport: true,
+        allowCustomerFields: true,
+        allowBackup: true,
+        allowInactivityLock: false,
+        allowBusinessNameEdit: true,
+        description: 'Plan Turbo (Hasta 3 Sedes, 8 Operarios, 10 Servicios, Resumen, Excel y Backup)'
       },
       elite: {
         id: 'elite',
-        name: 'WashQ Élite',
-        badge: 'Plan Élite (Multi-Sede)',
+        name: 'WashQ Full',
+        badge: 'Plan Full (Ilimitado)',
         allowMultiSede: true,
         maxTenants: 999,
         maxWashers: 999,
+        maxServices: 999,
+        maxPaymentMethods: 999,
+        maxExpenseCategories: 999,
+        historyMaxDays: 0,
         allowThermalPrinter: true,
-        description: 'Plan Élite Vitalicio (Multi-Sede, Operarios Ilimitados, Impresora POS)'
+        allowCajero: true,
+        allowOverview: true,
+        allowBayPerformance: true,
+        allowExcelExport: true,
+        allowWhatsAppReport: true,
+        allowCustomerFields: true,
+        allowBackup: true,
+        allowInactivityLock: true,
+        allowBusinessNameEdit: true,
+        description: 'Plan Full Vitalicio (Sedes, Operarios y Servicios Ilimitados, Rendimiento y Bloqueo)'
       }
     };
 

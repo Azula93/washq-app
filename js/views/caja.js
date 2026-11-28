@@ -4,6 +4,16 @@
  */
 
     function renderCaja() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowExcelExport: true, allowOverview: true };
+      const btnCajaExcel = document.getElementById('btnCajaExportExcel');
+      if (btnCajaExcel) {
+        btnCajaExcel.style.display = plan.allowExcelExport === false ? 'none' : '';
+      }
+      const statNetCard = document.getElementById('cajaStatNetCard');
+      if (statNetCard) {
+        statNetCard.style.display = plan.allowOverview === false ? 'none' : '';
+      }
+
       // Filtrar estrictamente órdenes cobradas/entregadas y gastos de la jornada de HOY
       const todayCollectedOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
       const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
@@ -186,6 +196,12 @@
     }
 
     function promptNewCategory() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxExpenseCategories: 999, name: 'WashQ' };
+      const maxCats = plan.maxExpenseCategories || 999;
+      if ((appState.expenseCategories || []).length >= maxCats) {
+        showToast(`Tu ${plan.name} permite máximo ${maxCats} categorías de gasto. Elimina una para crear otra o actualiza tu plan.`, 'warning');
+        return;
+      }
       const name = prompt('Escribe el nombre del nuevo tipo de gasto (ej: Seguro, Arriendo, Nómina, etc.):');
       if (name && name.trim()) {
         const clean = name.trim();
@@ -200,6 +216,12 @@
     }
 
     function addExpenseCategoryFromInput() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxExpenseCategories: 999, name: 'WashQ' };
+      const maxCats = plan.maxExpenseCategories || 999;
+      if ((appState.expenseCategories || []).length >= maxCats) {
+        showToast(`Tu ${plan.name} permite máximo ${maxCats} categorías de gasto. Elimina una para crear otra o actualiza tu plan.`, 'warning');
+        return;
+      }
       const input = document.getElementById('newCategoryInputName');
       const val = input.value.trim();
       if (!val) return;
@@ -270,6 +292,11 @@
     }
 
     function exportCajaReportExcel() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowExcelExport: true };
+      if (plan.allowExcelExport === false) {
+        showToast('La exportación a Excel está disponible desde el Plan Turbo.', 'warning');
+        return;
+      }
       const todayOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
       const todayExpenses = (appState.expenses || []).filter(isExpenseToday);
 

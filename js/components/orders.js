@@ -19,6 +19,13 @@
       document.getElementById('editOrderNotes').value = order.notes || '';
       document.getElementById('editOrderStatusSelect').value = order.status;
 
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCustomerFields: true };
+      const showCust = plan.allowCustomerFields !== false;
+      const editPhoneGrp = document.getElementById('editOrderPhoneGroup');
+      const editNotesGrp = document.getElementById('editOrderNotesGroup');
+      if (editPhoneGrp) editPhoneGrp.style.display = showCust ? '' : 'none';
+      if (editNotesGrp) editNotesGrp.style.display = showCust ? '' : 'none';
+
       // Dropdown de servicios
       const sSelect = document.getElementById('editOrderServiceSelect');
       sSelect.innerHTML = '';
@@ -143,13 +150,18 @@
         return;
       }
       const soloMotos = isSedeSoloMotos();
+      const soloCarros = typeof isSedeSoloCarros === 'function' && isSedeSoloCarros();
       const selector = document.getElementById('orderVehicleTypeSelector');
       if (selector) {
+        const motoBtn = selector.querySelector('.vtype-btn[data-vtype="moto"]');
         const nonMotoBtns = selector.querySelectorAll('.vtype-btn:not([data-vtype="moto"])');
         nonMotoBtns.forEach(b => {
           b.style.display = soloMotos ? 'none' : 'flex';
         });
-        selector.style.gridTemplateColumns = soloMotos ? '1fr' : '';
+        if (motoBtn) {
+          motoBtn.style.display = soloCarros ? 'none' : 'flex';
+        }
+        selector.style.gridTemplateColumns = soloMotos ? '1fr' : (soloCarros ? 'repeat(3, 1fr)' : '');
       }
 
       const badge = document.getElementById('orderPlateDetectedBadge');
@@ -159,10 +171,22 @@
           badge.style.display = 'inline-block';
           badge.style.background = '#FEF3C7';
           badge.style.color = '#D97706';
+        } else if (soloCarros) {
+          badge.textContent = 'Exclusivo Carros';
+          badge.style.display = 'inline-block';
+          badge.style.background = '#EFF6FF';
+          badge.style.color = '#2563EB';
         } else {
           badge.style.display = 'none';
         }
       }
+
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCustomerFields: true };
+      const showCust = plan.allowCustomerFields !== false;
+      const phoneGrp = document.getElementById('orderPhoneGroup');
+      const notesGrp = document.getElementById('orderNotesGroup');
+      if (phoneGrp) phoneGrp.style.display = showCust ? '' : 'none';
+      if (notesGrp) notesGrp.style.display = showCust ? '' : 'none';
 
       const defaultType = soloMotos ? 'moto' : 'carro';
       selectVehicleType(defaultType);
@@ -251,6 +275,8 @@
       const nextTicket = Math.max(Number(appState.nextTicketNumber) || 1, maxExistingTicket + 1);
       appState.nextTicketNumber = nextTicket + 1;
 
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCustomerFields: true };
+      const allowCust = plan.allowCustomerFields !== false;
       const newOrder = {
         id: 'ord_' + Date.now(),
         ticketNumber: nextTicket,
@@ -266,8 +292,8 @@
         estimatedDuration: service.duration,
         estimatedDelivery: Date.now() + (service.duration * 60000),
         status: 'espera',
-        phone: document.getElementById('orderPhoneInput').value.trim(),
-        notes: document.getElementById('orderNotesInput').value.trim(),
+        phone: allowCust && document.getElementById('orderPhoneInput') ? document.getElementById('orderPhoneInput').value.trim() : '',
+        notes: allowCust && document.getElementById('orderNotesInput') ? document.getElementById('orderNotesInput').value.trim() : '',
         paymentMethod: (document.getElementById('orderPaymentMethodInput') && document.getElementById('orderPaymentMethodInput').value) ? document.getElementById('orderPaymentMethodInput').value : null
       };
 

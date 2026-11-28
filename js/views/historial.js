@@ -12,8 +12,21 @@
       tbody.innerHTML = '';
       const filter = String(filterText || '').toLowerCase().trim();
       const isOperario = appState.currentRole === 'operario' || appState.currentRole === 'lavador';
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { historyMaxDays: 0, allowExcelExport: true };
+
+      const btnHistExcel = document.getElementById('btnHistoryExportExcel');
+      if (btnHistExcel) {
+        btnHistExcel.style.display = plan.allowExcelExport === false ? 'none' : 'inline-flex';
+      }
+      const limitNotice = document.getElementById('historyPlanLimitNotice');
+      const maxDays = Number(plan.historyMaxDays) || 0;
+      if (limitNotice) {
+        limitNotice.style.display = maxDays > 0 ? 'block' : 'none';
+      }
+      const minCutoffTs = maxDays > 0 ? (Date.now() - (maxDays * 24 * 3600 * 1000)) : 0;
 
       const filtered = (appState.orders || []).filter(o => {
+        if (minCutoffTs > 0 && (o.createdAt || 0) < minCutoffTs) return false;
         if (!filter) return true;
         return (o.plate || '').toLowerCase().includes(filter) ||
                (o.serviceName || '').toLowerCase().includes(filter) ||
@@ -79,6 +92,11 @@
     }
 
     function exportHistoryExcel() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowExcelExport: true };
+      if (plan.allowExcelExport === false) {
+        showToast('La exportación a Excel está disponible desde el Plan Turbo.', 'warning');
+        return;
+      }
       if (!appState.orders || appState.orders.length === 0) {
         alert('No hay órdenes registradas para exportar.');
         return;

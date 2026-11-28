@@ -100,6 +100,8 @@ function getSupabaseConfig() {
 
 function rowToTenant(row) {
   if (!row) return null;
+  const rawWashType = row.wash_type || 'mixto';
+  const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(rawWashType) ? rawWashType : 'mixto';
   return {
     code: row.code,
     name: row.name,
@@ -110,12 +112,14 @@ function rowToTenant(row) {
     adminPin: row.admin_pin || '1234',
     cajeroPin: row.cajero_pin || '0000',
     orgId: row.org_id || row.code,
+    washType,
     createdAt: row.created_at || new Date().toISOString(),
     history: Array.isArray(row.history) ? row.history : []
   };
 }
 
 function tenantToRow(t) {
+  const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(t.washType) ? t.washType : 'mixto';
   return {
     code: t.code,
     name: t.name,
@@ -126,6 +130,7 @@ function tenantToRow(t) {
     admin_pin: t.adminPin || '1234',
     cajero_pin: t.cajeroPin || '0000',
     org_id: t.orgId || t.code,
+    wash_type: washType,
     created_at: t.createdAt || new Date().toISOString(),
     history: Array.isArray(t.history) ? t.history : []
   };
@@ -299,8 +304,9 @@ module.exports = async (req, res) => {
         });
       }
 
-      const maxTenants = tenant.plan === 'elite' ? 999 : 1;
-      const maxWashers = tenant.plan === 'express' ? 5 : 999;
+      const maxTenants = tenant.plan === 'elite' ? 999 : (tenant.plan === 'pro' ? 3 : 1);
+      const maxWashers = tenant.plan === 'elite' ? 999 : (tenant.plan === 'pro' ? 8 : 5);
+      const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(tenant.washType) ? tenant.washType : 'mixto';
 
       return res.status(200).json({
         ok: true,
@@ -315,6 +321,7 @@ module.exports = async (req, res) => {
         adminPin: tenant.adminPin || '1234',
         cajeroPin: tenant.cajeroPin || '0000',
         orgId: tenant.orgId || tenant.code,
+        washType,
         verifiedAt: new Date().toISOString()
       });
     }
@@ -374,6 +381,7 @@ module.exports = async (req, res) => {
         const adminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : '1234';
         const cajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : '0000';
         const orgId = String(body.orgId || '').trim().toUpperCase() || code;
+        const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : 'mixto';
 
         if (!code || !name) {
           return res.status(400).json({ ok: false, error: 'Código de sede y nombre de autolavado son obligatorios' });
@@ -395,6 +403,7 @@ module.exports = async (req, res) => {
           adminPin,
           cajeroPin,
           orgId,
+          washType,
           createdAt: now,
           history: [
             {
@@ -458,6 +467,7 @@ module.exports = async (req, res) => {
         const newAdminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : (tenant.adminPin || '1234');
         const newCajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : (tenant.cajeroPin || '0000');
         const rawOrgId = body.orgId !== undefined ? String(body.orgId).trim().toUpperCase() : (tenant.orgId || code);
+        const newWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : (tenant.washType || 'mixto');
 
         if (newCode && newCode !== code) {
           const conflict = await repo.getTenant(newCode);
@@ -475,6 +485,7 @@ module.exports = async (req, res) => {
         tenant.adminPin = newAdminPin;
         tenant.cajeroPin = newCajeroPin;
         tenant.orgId = rawOrgId || tenant.code;
+        tenant.washType = newWashType;
 
         if (!Array.isArray(tenant.history)) tenant.history = [];
         tenant.history.unshift({

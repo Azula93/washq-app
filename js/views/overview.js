@@ -89,6 +89,16 @@
     // ================= FUNCIONES DE FILTRO DIARIO Y METADATOS DE PAGO =================
 
     function renderOverview(period = currentOverviewPeriod) {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBayPerformance: true, allowExcelExport: true };
+      const bayCard = document.getElementById('overviewBayPerformanceCard');
+      if (bayCard) {
+        bayCard.style.display = plan.allowBayPerformance === false ? 'none' : '';
+      }
+      const btnExcel = document.getElementById('btnOverviewExportExcel');
+      if (btnExcel) {
+        btnExcel.style.display = plan.allowExcelExport === false ? 'none' : '';
+      }
+
       const metrics = calculateTrendMetrics(period);
 
       // Actualizar texto descriptivo superior

@@ -10,10 +10,24 @@
       if (pinGroup) pinGroup.style.display = 'none';
       if (washerGroup) washerGroup.style.display = 'none';
       if (pinErr) pinErr.style.display = 'none';
+
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCajero: true };
+      const cajeroBtn = document.getElementById('modalRoleBtnCajero');
+      if (cajeroBtn) {
+        cajeroBtn.style.display = plan.allowCajero === false ? 'none' : '';
+      }
+
       openModal('modalRolePin');
     }
 
     function requestSwitchRole(roleId) {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCajero: true };
+      if (roleId === 'cajero' && plan.allowCajero === false) {
+        if (typeof showToast === 'function') {
+          showToast('El perfil Cajero está disponible desde el Plan Turbo.', 'warning');
+        }
+        return;
+      }
       appState.pendingRoleSwitch = roleId;
       const pinGroup = document.getElementById('pinInputGroup');
       const washerGroup = document.getElementById('washerSelectGroup');
@@ -171,6 +185,9 @@
       const activeEl = document.querySelector('.view-container.active');
       const currentViewId = activeEl ? activeEl.id.replace('view-', '') : 'overview';
 
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowOverview: true };
+      const overviewAllowed = plan.allowOverview !== false;
+
       if (isOperario) {
         if (navOverview) navOverview.style.display = 'none';
         if (navCaja) navCaja.style.display = 'none';
@@ -201,11 +218,11 @@
           switchView(currentViewId);
         }
       } else if (isCajero) {
-        if (navOverview) navOverview.style.display = 'block';
+        if (navOverview) navOverview.style.display = overviewAllowed ? 'block' : 'none';
         if (navCaja) navCaja.style.display = 'block';
         if (navConfig) navConfig.style.display = 'none';
 
-        if (mobOverview) mobOverview.style.display = 'flex';
+        if (mobOverview) mobOverview.style.display = overviewAllowed ? 'flex' : 'none';
         if (mobCaja) mobCaja.style.display = 'flex';
         if (mobConfig) mobConfig.style.display = 'none';
 
@@ -218,18 +235,18 @@
         if (navLabelComisiones) navLabelComisiones.textContent = 'Liquidación de Operarios';
         if (mobLabelComisiones) mobLabelComisiones.textContent = 'Operarios';
 
-        if (currentViewId === 'config') {
+        if (currentViewId === 'config' || (!overviewAllowed && currentViewId === 'overview')) {
           switchView('patio');
         } else {
           switchView(currentViewId);
         }
       } else {
         // Admin
-        if (navOverview) navOverview.style.display = 'block';
+        if (navOverview) navOverview.style.display = overviewAllowed ? 'block' : 'none';
         if (navCaja) navCaja.style.display = 'block';
         if (navConfig) navConfig.style.display = 'block';
 
-        if (mobOverview) mobOverview.style.display = 'flex';
+        if (mobOverview) mobOverview.style.display = overviewAllowed ? 'flex' : 'none';
         if (mobCaja) mobCaja.style.display = 'flex';
         if (mobConfig) mobConfig.style.display = 'flex';
 
@@ -242,7 +259,11 @@
         if (navLabelComisiones) navLabelComisiones.textContent = 'Liquidación de Operarios';
         if (mobLabelComisiones) mobLabelComisiones.textContent = 'Operarios';
 
-        switchView(currentViewId);
+        if (!overviewAllowed && currentViewId === 'overview') {
+          switchView('patio');
+        } else {
+          switchView(currentViewId);
+        }
       }
     }
 

@@ -43,6 +43,20 @@
             return;
           }
 
+          // Si la sede actual es exclusiva de carros, nunca cambia a moto
+          if (typeof isSedeSoloCarros === 'function' && isSedeSoloCarros()) {
+            if (appState.selectedVehicleType === 'moto') {
+              selectVehicleType('carro');
+            }
+            if (badge) {
+              badge.textContent = 'Exclusivo Carros';
+              badge.style.display = 'inline-block';
+              badge.style.background = '#EFF6FF';
+              badge.style.color = '#2563EB';
+            }
+            return;
+          }
+
           // Auto-detección por formato de placa en Colombia:
           // Placa de Moto: 3 letras + 2 números + 1 letra (ej: ABC-12D, KTF-89F, WXQ-45E).
           // En Colombia ningún carro particular ni público termina en letra.
@@ -86,6 +100,11 @@
     }
 
     function switchView(viewId) {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowOverview: true };
+      if (viewId === 'overview' && plan.allowOverview === false) {
+        viewId = 'patio';
+      }
+
       document.querySelectorAll('.view-container').forEach(el => el.classList.remove('active'));
       document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
       document.querySelectorAll('.mob-nav-btn').forEach(el => el.classList.remove('active'));

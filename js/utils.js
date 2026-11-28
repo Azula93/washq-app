@@ -291,10 +291,22 @@
 
 
     // ================= MODAL INGRESO EXPRESS =================
+    function getSedeWashType() {
+      if (typeof activeTenant !== 'undefined' && activeTenant && activeTenant.washType) {
+        return activeTenant.washType;
+      }
+      if (appState && appState.config && appState.config.washType) {
+        return appState.config.washType;
+      }
+      return 'mixto';
+    }
+
     function isSedeSoloMotos() {
-      if (appState && appState.config && appState.config.washType === 'solo_motos') return true;
-      if (typeof activeTenant !== 'undefined' && activeTenant && activeTenant.washType === 'solo_motos') return true;
-      return false;
+      return getSedeWashType() === 'solo_motos';
+    }
+
+    function isSedeSoloCarros() {
+      return getSedeWashType() === 'solo_carros';
     }
 
 

@@ -13,6 +13,7 @@ create table if not exists public.washq_licenses (
   admin_pin text not null default '1234',
   cajero_pin text not null default '0000',
   org_id text not null default '',
+  wash_type text not null default 'mixto' check (wash_type in ('mixto', 'solo_motos', 'solo_carros')),
   created_at timestamptz not null default now(),
   history jsonb not null default '[]'::jsonb
 );
@@ -21,7 +22,9 @@ create table if not exists public.washq_licenses (
 alter table public.washq_licenses add column if not exists admin_pin text not null default '1234';
 alter table public.washq_licenses add column if not exists cajero_pin text not null default '0000';
 alter table public.washq_licenses add column if not exists org_id text not null default '';
+alter table public.washq_licenses add column if not exists wash_type text not null default 'mixto';
 update public.washq_licenses set org_id = code where org_id = '' or org_id is null;
+update public.washq_licenses set wash_type = 'mixto' where wash_type is null or wash_type not in ('mixto', 'solo_motos', 'solo_carros');
 
 -- Activar Row Level Security sin políticas públicas:
 -- Bloquea el acceso directo desde navegadores (anon key) y permite acceso

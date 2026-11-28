@@ -23,6 +23,12 @@
     }
 
     function openNewServiceModal() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxServices: 999, name: 'WashQ' };
+      const maxSvc = plan.maxServices || 999;
+      if ((appState.services || []).length >= maxSvc) {
+        showToast(`Tu ${plan.name} permite máximo ${maxSvc} servicios. Elimina uno o actualiza tu plan.`, 'warning');
+        return;
+      }
       document.getElementById('serviceEditId').value = '';
       document.getElementById('modalServiceTitle').textContent = 'Nueva Tarifa de Servicio';
       document.getElementById('serviceNameInput').value = '';
@@ -82,6 +88,12 @@
           service.commVal = commVal;
         }
       } else {
+        const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxServices: 999, name: 'WashQ' };
+        const maxSvc = plan.maxServices || 999;
+        if ((appState.services || []).length >= maxSvc) {
+          showToast(`Tu ${plan.name} permite máximo ${maxSvc} servicios.`, 'warning');
+          return;
+        }
         appState.services.push({
           id: 's_' + Date.now(),
           type, name, price, duration, commType, commVal
@@ -139,6 +151,12 @@
     }
 
     function promptNewPaymentMethod() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxPaymentMethods: 999, name: 'WashQ' };
+      const maxPm = plan.maxPaymentMethods || 999;
+      if ((appState.paymentMethods || []).length >= maxPm) {
+        showToast(`Tu ${plan.name} permite máximo ${maxPm} métodos de pago. Elimina uno o actualiza tu plan.`, 'warning');
+        return;
+      }
       const name = prompt('Nombre del nuevo método de pago (ej: Tarjeta Débito, PSE, etc.):');
       if (!name || !name.trim()) return;
       const icon = 'tarjeta';
@@ -185,10 +203,26 @@
 
     // ================= CONFIGURACIÓN DEL NEGOCIO =================
     function renderBusinessConfig() {
-      document.getElementById('configBizName').value = appState.config.businessName.replace('&bull;', '•');
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : {
+        allowBusinessNameEdit: true,
+        allowInactivityLock: true,
+        allowBackup: true
+      };
+
+      const bizNameEl = document.getElementById('configBizName');
+      const bizNameHint = document.getElementById('configBizNameHint');
+      if (bizNameEl) {
+        bizNameEl.value = (appState.config.businessName || '').replace(/&bull;/g, '•');
+        bizNameEl.disabled = plan.allowBusinessNameEdit === false;
+      }
+      if (bizNameHint) {
+        bizNameHint.style.display = plan.allowBusinessNameEdit === false ? 'block' : 'none';
+      }
+
       const washTypeSel = document.getElementById('configWashType');
       if (washTypeSel) {
-        washTypeSel.value = appState.config.washType || (activeTenant && activeTenant.washType) || 'mixto';
+        washTypeSel.value = (activeTenant && activeTenant.washType) || appState.config.washType || 'mixto';
+        washTypeSel.disabled = true; // Controlado exclusivamente desde Consola Master
       }
       document.getElementById('configBizAddress').value = appState.config.address;
       document.getElementById('configBizPhone').value = appState.config.phone;
@@ -196,10 +230,19 @@
       if (ownerInput) ownerInput.value = appState.config.ownerPhone || '';
       document.getElementById('configBizFooter').value = appState.config.footerText;
 
+      const lockGroup = document.getElementById('configLockTimeoutGroup');
+      if (lockGroup) {
+        lockGroup.style.display = plan.allowInactivityLock === true ? '' : 'none';
+      }
       const lockSel = document.getElementById('configLockTimeout');
       if (lockSel) {
         const timeout = typeof appState.config.lockTimeoutMinutes === 'number' ? appState.config.lockTimeoutMinutes : 5;
         lockSel.value = String(timeout);
+      }
+
+      const backupSec = document.getElementById('configBackupSection');
+      if (backupSec) {
+        backupSec.style.display = plan.allowBackup === false ? 'none' : '';
       }
 
       renderAdminSedesList();
@@ -207,20 +250,14 @@
     }
 
     function saveBusinessConfig() {
-      appState.config.businessName = document.getElementById('configBizName').value.trim();
-      const washTypeSel = document.getElementById('configWashType');
-      if (washTypeSel) {
-        const wt = washTypeSel.value;
-        appState.config.washType = wt;
-        if (activeTenant) {
-          activeTenant.washType = wt;
-          const tIdx = tenantsRegistry.findIndex(t => t.id === activeTenant.id);
-          if (tIdx !== -1) {
-            tenantsRegistry[tIdx].washType = wt;
-            localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
-          }
-        }
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : {
+        allowBusinessNameEdit: true,
+        allowInactivityLock: true
+      };
+      if (plan.allowBusinessNameEdit !== false) {
+        appState.config.businessName = document.getElementById('configBizName').value.trim();
       }
+      // washType se controla únicamente desde Consola Master
       appState.config.address = document.getElementById('configBizAddress').value.trim();
       appState.config.phone = document.getElementById('configBizPhone').value.trim();
       const ownerInput = document.getElementById('configBizOwnerPhone');
@@ -228,17 +265,22 @@
       appState.config.footerText = document.getElementById('configBizFooter').value.trim();
 
       const lockSel = document.getElementById('configLockTimeout');
-      if (lockSel) {
+      if (lockSel && plan.allowInactivityLock === true) {
         appState.config.lockTimeoutMinutes = Number(lockSel.value);
       }
 
       saveToStorage();
       renderAdminSedesList();
-      if (typeof renderOverview === 'function') renderOverview();
+      if (typeof renderOverview === 'function' && plan.allowOverview !== false) renderOverview();
       showToast('Configuración guardada exitosamente.', 'success');
     }
 
     function exportBackupJSON() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: true };
+      if (plan.allowBackup === false) {
+        showToast('La copia de seguridad (Backup JSON) está disponible desde el Plan Turbo.', 'warning');
+        return;
+      }
       const backupPayload = {
         appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v5.3.6',
         exportedAt: new Date().toISOString(),
@@ -263,6 +305,12 @@
     }
 
     function importBackupJSON(event) {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: true };
+      if (plan.allowBackup === false) {
+        showToast('La restauración de copias de seguridad está disponible desde el Plan Turbo.', 'warning');
+        if (event && event.target) event.target.value = '';
+        return;
+      }
       const file = event.target.files[0];
       if (!file) return;
       const reader = new FileReader();

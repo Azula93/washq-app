@@ -450,15 +450,15 @@
         <span class="stat-val" id="statTotal">--</span>
       </div>
       <div class="stat-card" style="border-left: 3px solid var(--emerald);">
-        <span class="stat-label">Plan Élite (Multi-Sede)</span>
+        <span class="stat-label">Plan Full (Ilimitado)</span>
         <span class="stat-val" id="statElite" style="color: var(--emerald);">--</span>
       </div>
       <div class="stat-card" style="border-left: 3px solid var(--blue);">
-        <span class="stat-label">Plan Pro</span>
+        <span class="stat-label">Plan Turbo</span>
         <span class="stat-val" id="statPro" style="color: var(--blue);">--</span>
       </div>
       <div class="stat-card" style="border-left: 3px solid var(--text-muted);">
-        <span class="stat-label">Plan Express</span>
+        <span class="stat-label">Plan Básico</span>
         <span class="stat-val" id="statExpress" style="color: var(--text-muted);">--</span>
       </div>
     </div>
@@ -526,9 +526,18 @@
       <div class="form-group">
         <label class="form-label">Plan Asignado</label>
         <select id="newTenantPlan" class="form-select">
-          <option value="elite">Plan Élite ($590.000 COP / Multi-Sede / Con Impresora)</option>
-          <option value="pro">Plan Pro ($350.000 COP / 1 Sede / Operarios Ilimitados)</option>
-          <option value="express">Plan Express ($210.000 COP / 1 Sede / Hasta 5 Operarios)</option>
+          <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
+          <option value="pro" selected>Plan Turbo ($690.000 COP / Hasta 3 Sedes / 8 Operarios)</option>
+          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 5 Operarios)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Tipo de Autolavado (Controlado por Master)</label>
+        <select id="newTenantWashType" class="form-select">
+          <option value="mixto">Mixto (Carros, Camionetas, Taxis y Motos)</option>
+          <option value="solo_motos">Solo Motos</option>
+          <option value="solo_carros">Solo Carros (Carros, Camionetas y Taxis)</option>
         </select>
       </div>
 
@@ -595,9 +604,18 @@
       <div class="form-group">
         <label class="form-label">Plan del Software</label>
         <select id="editTenantPlan" class="form-select">
-          <option value="elite">Plan Élite ($590.000 COP / Multi-Sede / Con Impresora)</option>
-          <option value="pro">Plan Pro ($350.000 COP / 1 Sede / Operarios Ilimitados)</option>
-          <option value="express">Plan Express ($210.000 COP / 1 Sede / Hasta 5 Operarios)</option>
+          <option value="elite">Plan Full ($1.200.000 COP / Todo Ilimitado + Impresora)</option>
+          <option value="pro">Plan Turbo ($690.000 COP / Hasta 3 Sedes / 8 Operarios)</option>
+          <option value="express">Plan Básico ($570.000 COP / 1 Sede / Hasta 5 Operarios)</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Tipo de Autolavado (Controlado por Master)</label>
+        <select id="editTenantWashType" class="form-select">
+          <option value="mixto">Mixto (Carros, Camionetas, Taxis y Motos)</option>
+          <option value="solo_motos">Solo Motos</option>
+          <option value="solo_carros">Solo Carros (Carros, Camionetas y Taxis)</option>
         </select>
       </div>
 
@@ -783,6 +801,9 @@
 
         const safeCode = esc(t.code);
         const safePlan = ['express', 'pro', 'elite'].includes(t.plan) ? t.plan : 'express';
+        const planDisplayMap = { express: 'BÁSICO', pro: 'TURBO', elite: 'FULL' };
+        const washTypeLabels = { mixto: 'Mixto', solo_motos: 'Solo Motos', solo_carros: 'Solo Carros' };
+        const safeWashType = washTypeLabels[t.washType] || 'Mixto';
         const isBranch = t.orgId && t.orgId !== t.code;
         const orgTag = isBranch
           ? `<span class="history-tag" style="color: var(--emerald);">Sucursal de ${esc(t.orgId)}</span>`
@@ -791,18 +812,18 @@
         return `
           <tr>
             <td><span class="badge-code">${safeCode}</span>${orgTag}</td>
-            <td><strong>${esc(t.name)}</strong></td>
+            <td><strong>${esc(t.name)}</strong><span class="history-tag">${esc(safeWashType)}</span></td>
             <td>${esc(t.city || 'Cali')}</td>
             <td>${esc(t.ownerPhone || 'Sin registrar')}</td>
             <td>
-              <span class="badge-plan badge-${safePlan}">${safePlan.toUpperCase()}</span>
+              <span class="badge-plan badge-${safePlan}">${planDisplayMap[safePlan]}</span>
             </td>
             <td>
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <select id="selPlan_${safeCode}" class="plan-select">
-                  <option value="express" ${safePlan === 'express' ? 'selected' : ''}>Express (1 Sede / 5 Operarios)</option>
-                  <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Pro (1 Sede / Ilimitado)</option>
-                  <option value="elite" ${safePlan === 'elite' ? 'selected' : ''}>Élite (Multi-Sede / Todo Incluido)</option>
+                  <option value="express" ${safePlan === 'express' ? 'selected' : ''}>Básico (1 Sede / 5 Operarios)</option>
+                  <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Turbo (3 Sedes / 8 Operarios)</option>
+                  <option value="elite" ${safePlan === 'elite' ? 'selected' : ''}>Full (Ilimitado / Todo Incluido)</option>
                 </select>
                 <button class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.76rem;" onclick="savePlanChange('${safeCode}')">Actualizar Plan</button>
                 <button class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #EA580C; border-color: rgba(234,88,12,0.3);" onclick="openEditTenantModal('${safeCode}')" title="Editar todos los datos de este autolavado">✏️ Editar</button>
@@ -847,6 +868,8 @@
       document.getElementById('newTenantName').value = '';
       document.getElementById('newTenantCity').value = 'Cali';
       document.getElementById('newTenantPhone').value = '';
+      document.getElementById('newTenantPlan').value = 'pro';
+      document.getElementById('newTenantWashType').value = 'mixto';
       document.getElementById('newTenantAdminPin').value = '';
       document.getElementById('newTenantCajeroPin').value = '0000';
       document.getElementById('newTenantOrgId').value = '';
@@ -864,6 +887,7 @@
       const city = document.getElementById('newTenantCity').value.trim();
       const ownerPhone = document.getElementById('newTenantPhone').value.trim();
       const plan = document.getElementById('newTenantPlan').value;
+      const washType = document.getElementById('newTenantWashType').value || 'mixto';
       const adminPin = document.getElementById('newTenantAdminPin').value.trim() || '1234';
       const cajeroPin = document.getElementById('newTenantCajeroPin').value.trim() || '0000';
       const orgId = document.getElementById('newTenantOrgId').value.trim().toUpperCase();
@@ -888,6 +912,7 @@
           city,
           ownerPhone,
           plan,
+          washType,
           adminPin,
           cajeroPin,
           orgId,
@@ -916,6 +941,7 @@
       document.getElementById('editTenantCity').value = t.city || 'Cali';
       document.getElementById('editTenantPhone').value = t.ownerPhone || '';
       document.getElementById('editTenantPlan').value = t.plan || 'elite';
+      document.getElementById('editTenantWashType').value = t.washType || 'mixto';
       document.getElementById('editTenantStatus').value = t.status || 'active';
       document.getElementById('editTenantAdminPin').value = t.adminPin || '1234';
       document.getElementById('editTenantCajeroPin').value = t.cajeroPin || '0000';
@@ -931,6 +957,7 @@
       const city = document.getElementById('editTenantCity').value.trim();
       const ownerPhone = document.getElementById('editTenantPhone').value.trim();
       const plan = document.getElementById('editTenantPlan').value;
+      const washType = document.getElementById('editTenantWashType').value || 'mixto';
       const status = document.getElementById('editTenantStatus').value;
       const adminPin = document.getElementById('editTenantAdminPin').value.trim() || '1234';
       const cajeroPin = document.getElementById('editTenantCajeroPin').value.trim() || '0000';
@@ -957,6 +984,7 @@
           city,
           ownerPhone,
           plan,
+          washType,
           status,
           adminPin,
           cajeroPin,

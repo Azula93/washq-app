@@ -18,8 +18,22 @@
       return currentCode === 'CALI-01' ? PLAN_TIERS['elite'] : PLAN_TIERS['express'];
     }
 
+    function getOrgTenants() {
+      const currentOrgId = activeTenant ? (activeTenant.orgId || activeTenant.code) : '';
+      if (!currentOrgId) return activeTenant ? [activeTenant] : [];
+      return tenantsRegistry.filter(t => (t.orgId || t.code) === currentOrgId);
+    }
+
     function isMultiSedeEnabled() {
-      return getActivePlan().allowMultiSede === true;
+      const plan = getActivePlan();
+      return plan.allowMultiSede === true && (plan.maxTenants || 1) > 1;
+    }
+
+    function canAddMoreTenants() {
+      const plan = getActivePlan();
+      if (!isMultiSedeEnabled()) return false;
+      const maxT = plan.maxTenants || 1;
+      return getOrgTenants().length < maxT;
     }
 
     // Consulta silenciosa al servidor central de Vercel/Local para verificar el plan de esta sede
@@ -42,9 +56,30 @@
               code: data.code || code,
               name: data.name || (activeTenant ? activeTenant.name : 'Autolavado'),
               plan: planId,
+              washType: data.washType || (activeTenant ? activeTenant.washType : 'mixto'),
               status: status,
               verifiedAt: data.verifiedAt || new Date().toISOString()
             }));
+
+            if (activeTenant && activeTenant.code.toUpperCase() === String(data.code || code).toUpperCase()) {
+              let tenantChanged = false;
+              if (data.washType && ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) && activeTenant.washType !== data.washType) {
+                activeTenant.washType = data.washType;
+                appState.config.washType = data.washType;
+                tenantChanged = true;
+              }
+              if (data.name && activeTenant.name !== data.name) {
+                activeTenant.name = data.name;
+                if (PLAN_TIERS[planId] && PLAN_TIERS[planId].allowBusinessNameEdit === false) {
+                  appState.config.businessName = data.name;
+                }
+                tenantChanged = true;
+              }
+              if (tenantChanged) {
+                localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
+                saveToStorage();
+              }
+            }
 
             if (status === 'inactive') {
               localStorage.removeItem('washq_active_session');
@@ -57,6 +92,13 @@
 
             renderAdminSedesList();
             renderLicenseInfo();
+            if (typeof applyRoleInterfaceRestrictions === 'function' && activeTenant) {
+              if (appState.currentRole === 'cajero' && PLAN_TIERS[planId].allowCajero === false) {
+                setRole('admin');
+              } else {
+                applyRoleInterfaceRestrictions(appState.currentRole || 'admin');
+              }
+            }
 
             if (userTriggered) {
               showToast(`Licencia sincronizada: ${PLAN_TIERS[planId].name} Activo.`, 'success');
@@ -239,12 +281,14 @@
               return;
             }
 
+            const remoteWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) ? data.washType : 'mixto';
             if (tenant) {
               tenant.name = data.name || tenant.name;
               tenant.city = data.city || tenant.city;
               if (data.adminPin) tenant.adminPin = data.adminPin;
               if (data.cajeroPin) tenant.cajeroPin = data.cajeroPin;
               tenant.orgId = data.orgId || tenant.orgId || tenant.code;
+              tenant.washType = remoteWashType;
             } else {
               tenant = {
                 id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
@@ -258,7 +302,7 @@
                 active: true,
                 adminPin: data.adminPin || '1234',
                 cajeroPin: data.cajeroPin || '0000',
-                washType: 'mixto'
+                washType: remoteWashType
               };
               tenantsRegistry.push(tenant);
             }
@@ -268,6 +312,7 @@
               code: tenant.code,
               name: tenant.name,
               plan: (data.plan && PLAN_TIERS[data.plan]) ? data.plan : 'express',
+              washType: remoteWashType,
               status: data.status || 'active',
               verifiedAt: data.verifiedAt || new Date().toISOString()
             }));
@@ -306,6 +351,12 @@
 
       document.getElementById('authStepTenant').style.display = 'none';
       document.getElementById('authStepProfile').style.display = 'block';
+
+      const plan = getActivePlan();
+      const cajeroCard = document.getElementById('authRoleCard-cajero');
+      if (cajeroCard) {
+        cajeroCard.style.display = plan.allowCajero === false ? 'none' : '';
+      }
 
       selectLoginRole('admin');
       clearPinKey();
@@ -438,6 +489,16 @@
       if (selectedAuthRole === 'admin') {
         expectedPin = activeTenant.adminPin || '1234';
       } else if (selectedAuthRole === 'cajero') {
+        const plan = getActivePlan();
+        if (plan.allowCajero === false) {
+          const err = document.getElementById('authPinError');
+          if (err) {
+            err.textContent = 'El perfil Cajero está disponible desde el Plan Turbo.';
+            err.style.display = 'block';
+          }
+          clearPinKey();
+          return;
+        }
         expectedPin = activeTenant.cajeroPin || '0000';
       }
 
@@ -534,6 +595,9 @@
       const appShell = document.getElementById('appShell');
       if (!appShell || appShell.style.display === 'none') return;
       if (isScreenLocked) return;
+
+      const plan = getActivePlan();
+      if (plan.allowInactivityLock !== true) return; // Exclusivo Plan Full
 
       const timeoutMinutes = appState.config && typeof appState.config.lockTimeoutMinutes === 'number'
         ? appState.config.lockTimeoutMinutes
@@ -639,25 +703,25 @@
       if (!container) return;
       container.innerHTML = '';
 
-      // El botón "+ Nueva Sede" SOLO existe y se muestra si el plan es Élite (Multi-Sede)
+      // El botón "+ Nueva Sede" se muestra si el plan permite más de 1 sede (Turbo hasta 3, Full ilimitadas)
       const btnNuevaSede = document.getElementById('btnNuevaSede');
+      const plan = getActivePlan();
       const multiAllowed = isMultiSedeEnabled();
+      const visibleTenants = getOrgTenants();
       if (btnNuevaSede) {
         btnNuevaSede.style.display = multiAllowed ? 'inline-block' : 'none';
       }
 
       const subTitle = document.getElementById('sedesSectionSubtitle');
       if (subTitle) {
-        subTitle.textContent = multiAllowed
-          ? 'Administra tus sucursales y registra nuevas sedes'
-          : 'Sede principal configurada (Plan 1 Sede activo)';
+        if (!multiAllowed) {
+          subTitle.textContent = 'Sede principal configurada (Plan Básico: 1 sede)';
+        } else if ((plan.maxTenants || 999) < 900) {
+          subTitle.textContent = `Administra tus sucursales (${visibleTenants.length} de ${plan.maxTenants} permitidas en ${plan.name})`;
+        } else {
+          subTitle.textContent = 'Administra tus sucursales ilimitadas y registra nuevas sedes';
+        }
       }
-
-      // Aislamiento por negocio (orgId): solo mostrar sedes pertenecientes a ESTE mismo negocio
-      const currentOrgId = activeTenant ? (activeTenant.orgId || activeTenant.code) : '';
-      const visibleTenants = currentOrgId
-        ? tenantsRegistry.filter(t => (t.orgId || t.code) === currentOrgId)
-        : (activeTenant ? [activeTenant] : []);
 
       visibleTenants.forEach(t => {
         const isCurrent = activeTenant && activeTenant.id === t.id;
@@ -665,7 +729,9 @@
         item.style.cssText = 'display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-surface-subtle); border-radius: var(--radius-md); border: 1px solid var(--border-subtle);';
         const typeBadge = t.washType === 'solo_motos'
           ? '<span style="font-size: 0.7rem; color: #D97706; background: #FEF3C7; padding: 2px 6px; border-radius: 4px; font-weight: 700;">Solo Motos</span>'
-          : '<span style="font-size: 0.7rem; color: #2563EB; background: #EFF6FF; padding: 2px 6px; border-radius: 4px; font-weight: 700;">Mixto</span>';
+          : (t.washType === 'solo_carros'
+            ? '<span style="font-size: 0.7rem; color: #059669; background: #ECFDF5; padding: 2px 6px; border-radius: 4px; font-weight: 700;">Solo Carros</span>'
+            : '<span style="font-size: 0.7rem; color: #2563EB; background: #EFF6FF; padding: 2px 6px; border-radius: 4px; font-weight: 700;">Mixto</span>');
 
         item.innerHTML = `
           <div>
@@ -784,8 +850,13 @@
         showToast('Acceso restringido: solo el administrador puede registrar nuevas sedes.', 'error');
         return;
       }
+      const plan = getActivePlan();
       if (!isMultiSedeEnabled()) {
-        showToast('Tu plan actual incluye 1 sola sede física. Para habilitar Multi-Sede adquiere la ampliación a Plan Élite con Kodiquett.', 'warning');
+        showToast('Tu Plan Básico incluye 1 sola sede. Actualiza a Plan Turbo (hasta 3 sedes) o Plan Full (ilimitadas).', 'warning');
+        return;
+      }
+      if (!canAddMoreTenants()) {
+        showToast(`Tu ${plan.name} permite máximo ${plan.maxTenants} sedes. Actualiza a Plan Full para sedes ilimitadas.`, 'warning');
         return;
       }
       document.getElementById('newTenantName').value = '';
@@ -794,7 +865,7 @@
       document.getElementById('newTenantCode').value = '';
       document.getElementById('newTenantPin').value = '1234';
       const wtSel = document.getElementById('newTenantWashType');
-      if (wtSel) wtSel.value = 'mixto';
+      if (wtSel) wtSel.value = (activeTenant && activeTenant.washType) ? activeTenant.washType : 'mixto';
       openModal('modalCreateTenant');
     }
 
@@ -803,8 +874,9 @@
         showToast('Acceso restringido: solo el administrador puede registrar nuevas sedes.', 'error');
         return;
       }
-      if (!isMultiSedeEnabled()) {
-        showToast('Tu plan actual incluye 1 sola sede física. Para habilitar Multi-Sede adquiere Plan Élite.', 'warning');
+      const plan = getActivePlan();
+      if (!isMultiSedeEnabled() || !canAddMoreTenants()) {
+        showToast(`Tu ${plan.name} permite máximo ${plan.maxTenants} sede(s). Actualiza tu plan con Kodiquett.`, 'warning');
         return;
       }
       const name = document.getElementById('newTenantName').value.trim();
@@ -855,6 +927,29 @@
 
     function createDefaultAppState(tenant) {
       const t = tenant || null;
+      const plan = getActivePlan();
+      const washType = (t && t.washType) ? t.washType : DEFAULT_CONFIG.washType;
+
+      let initialServices = DEFAULT_SERVICES.map(s => ({ ...s }));
+      if (washType === 'solo_motos') {
+        initialServices = initialServices.filter(s => s.type === 'moto');
+      } else if (washType === 'solo_carros') {
+        initialServices = initialServices.filter(s => s.type !== 'moto');
+      }
+      if (plan.maxServices && initialServices.length > plan.maxServices) {
+        initialServices = initialServices.slice(0, plan.maxServices);
+      }
+
+      let initialPayments = DEFAULT_PAYMENT_METHODS.map(pm => ({ ...pm }));
+      if (plan.maxPaymentMethods && initialPayments.length > plan.maxPaymentMethods) {
+        initialPayments = initialPayments.slice(0, plan.maxPaymentMethods);
+      }
+
+      let initialCategories = [...DEFAULT_EXPENSE_CATEGORIES];
+      if (plan.maxExpenseCategories && initialCategories.length > plan.maxExpenseCategories) {
+        initialCategories = initialCategories.slice(0, plan.maxExpenseCategories);
+      }
+
       return {
         tenantId: t ? t.id : 'cali-express',
         config: {
@@ -863,12 +958,12 @@
           address: t && (t.address || t.city) ? (t.address || t.city) : DEFAULT_CONFIG.address,
           phone: t && t.phone !== undefined ? t.phone : DEFAULT_CONFIG.phone,
           ownerPhone: t && t.ownerPhone !== undefined ? t.ownerPhone : DEFAULT_CONFIG.ownerPhone,
-          washType: t && t.washType ? t.washType : DEFAULT_CONFIG.washType
+          washType: washType
         },
-        services: DEFAULT_SERVICES.map(s => ({ ...s })),
+        services: initialServices,
         washers: DEFAULT_WASHERS.map(w => ({ ...w })),
-        paymentMethods: DEFAULT_PAYMENT_METHODS.map(pm => ({ ...pm })),
-        expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
+        paymentMethods: initialPayments,
+        expenseCategories: initialCategories,
         roles: DEFAULT_ROLES.map(r => ({ ...r })),
         currentRole: 'admin',
         pendingRoleSwitch: null,
@@ -877,7 +972,7 @@
         orders: [],
         expenses: [],
         nextTicketNumber: 1,
-        selectedVehicleType: (t && t.washType === 'solo_motos') ? 'moto' : 'carro',
+        selectedVehicleType: washType === 'solo_motos' ? 'moto' : 'carro',
         selectedServiceId: null
       };
     }
@@ -900,8 +995,17 @@
             config: { ...freshBase.config, ...(parsed.config || {}) },
             tenantId: tId
           };
+          // El tipo de lavadero siempre lo gobierna la sede asignada desde Master
+          if (tenantObj && tenantObj.washType) {
+            appState.config.washType = tenantObj.washType;
+          }
+          // En Plan Básico el nombre comercial se sincroniza desde Master
+          const activePlan = getActivePlan();
+          if (tenantObj && tenantObj.name && activePlan.allowBusinessNameEdit === false) {
+            appState.config.businessName = tenantObj.name;
+          }
           if (!appState.expenseCategories || appState.expenseCategories.length === 0) {
-            appState.expenseCategories = [...DEFAULT_EXPENSE_CATEGORIES];
+            appState.expenseCategories = [...freshBase.expenseCategories];
           }
         } else {
           appState = freshBase;
