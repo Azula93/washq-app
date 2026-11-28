@@ -65,7 +65,20 @@ function parsePrivateKeyPemOrBase64(rawEnv) {
     return crypto.createPrivateKey({ key: der, format: 'der', type: 'sec1' });
   }
 
-  return crypto.createPrivateKey(cleaned);
+  // También aceptar Base64 crudo de DER PKCS#8 en una sola línea (sin cabeceras BEGIN/END)
+  const rawB64 = cleaned.replace(/\s+/g, '');
+  if (/^[A-Za-z0-9+/=]{80,}$/.test(rawB64)) {
+    try {
+      const der = Buffer.from(rawB64, 'base64');
+      return crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+    } catch (e) {}
+  }
+
+  try {
+    return crypto.createPrivateKey(cleaned);
+  } catch (e) {
+    throw new Error('LICENSE_SIGNING_PRIVATE_KEY tiene un formato inválido en Vercel. Pega el contenido PEM o Base64 completo de la clave privada.');
+  }
 }
 
 function getSigningKeyObject() {
