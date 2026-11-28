@@ -18,6 +18,7 @@ delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 const testPubJwk = publicKey.export({ format: 'jwk' });
 const cryptoMod = require('../api/_crypto.js');
 const licensesHandler = require('../api/licenses.js');
+const bundleHandler = require('../api/bundle.js');
 
 function b64UrlToUint8(str) {
   const padded = str.replace(/-/g, '+').replace(/_/g, '/');
@@ -26,18 +27,22 @@ function b64UrlToUint8(str) {
 }
 
 function makeRes() {
-  const out = { statusCode: 200, headers: {}, body: null };
-  return {
+  const out = { statusCode: 200, headers: {}, body: null, text: '' };
+  const api = {
     out,
     setHeader(k, v) { out.headers[k] = v; },
     status(code) {
       out.statusCode = code;
       return {
         json(obj) { out.body = obj; return out; },
-        end() { return out; }
+        send(txt) { out.text = txt; return out; },
+        end(txt) { if (txt) out.text = txt; return out; }
       };
-    }
+    },
+    send(txt) { out.text = txt; return out; },
+    end(txt) { if (txt) out.text = txt; return out; }
   };
+  return api;
 }
 
 test('ECDSA P-256 Node sign -> Web Crypto subtle.verify (IEEE P1363) & tamper detection', async () => {
@@ -177,6 +182,91 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     r = makeRes();
     await licensesHandler({ method: 'GET', headers: { 'x-washq-license': 'invalid.token' }, query: { action: 'listOrgTenants' } }, r);
     assert.equal(r.out.statusCode, 401);
+  } finally {
+    if (hadDataFile && prevContent !== null) {
+      fs.writeFileSync(dataFile, prevContent, 'utf8');
+    } else if (!hadDataFile && fs.existsSync(dataFile)) {
+      fs.unlinkSync(dataFile);
+    }
+  }
+});
+
+test('GET /api/bundle gating: Básico 403, Turbo 200 pro / 403 elite, Full 200 all, revoked device 403', async () => {
+  const dataFile = path.join(process.cwd(), 'data', 'licenses.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const prevContent = hadDataFile ? fs.readFileSync(dataFile, 'utf8') : null;
+  const suffix = Date.now();
+  const cBasic = 'TBASIC-' + suffix;
+  const cTurbo = 'TTURBO-' + suffix;
+  const cFull = 'TFULL-' + suffix;
+
+  try {
+    for (const [code, plan] of [[cBasic, 'express'], [cTurbo, 'pro'], [cFull, 'elite']]) {
+      let r = makeRes();
+      await licensesHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer test-master-key' },
+        body: { action: 'createTenant', code, name: code, city: 'Cali', plan }
+      }, r);
+      assert.equal(r.out.statusCode, 200);
+    }
+
+    const activate = async (code, deviceId) => {
+      const r = makeRes();
+      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId, deviceLabel: 'Test' } }, r);
+      assert.equal(r.out.statusCode, 200);
+      return r.out.body.signedToken;
+    };
+
+    const tokBasic = await activate(cBasic, 'dev_b1');
+    const tokTurbo = await activate(cTurbo, 'dev_t1');
+    const tokFull = await activate(cFull, 'dev_f1');
+
+    // Básico -> 403 en pro y elite
+    let r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokBasic }, query: { tier: 'pro' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'PLAN_INSUFFICIENT');
+
+    r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokBasic }, query: { tier: 'elite' } }, r);
+    assert.equal(r.out.statusCode, 403);
+
+    // Turbo -> 200 en pro (contiene SheetJS + renderOverview), 403 en elite
+    r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokTurbo }, query: { tier: 'pro' } }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.ok(r.out.text.includes('WashQBundles.pro'), 'Debe incluir turbo-bundle.js');
+    assert.ok(r.out.text.includes('XLSX'), 'Debe incluir xlsx.full.min.js');
+
+    r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokTurbo }, query: { tier: 'elite' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'PLAN_INSUFFICIENT');
+
+    // Full -> 200 en pro y elite
+    r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokFull }, query: { tier: 'pro' } }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokFull }, query: { tier: 'elite' } }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.ok(r.out.text.includes('WashQBundles.elite'), 'Debe incluir full-bundle.js');
+
+    // Revocar dispositivo Full -> 403 DEVICE_REVOKED
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'revokeDevice', code: cFull, deviceId: 'dev_f1' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokFull }, query: { tier: 'elite' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'DEVICE_REVOKED');
   } finally {
     if (hadDataFile && prevContent !== null) {
       fs.writeFileSync(dataFile, prevContent, 'utf8');

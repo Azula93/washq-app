@@ -146,7 +146,11 @@
       const activeViewId = activeEl ? activeEl.id.replace('view-', '') : 'overview';
 
       if (activeViewId === 'overview') {
-        renderOverview();
+        if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.renderOverview === 'function') {
+          window.WashQBundles.pro.renderOverview();
+        } else {
+          renderKanban();
+        }
       } else if (activeViewId === 'patio') {
         renderKanban();
       } else if (activeViewId === 'caja') {
@@ -162,7 +166,11 @@
         renderPaymentMethodsConfig();
         renderExpenseCategoriesConfig();
       } else {
-        renderOverview();
+        if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.renderOverview === 'function') {
+          window.WashQBundles.pro.renderOverview();
+        } else {
+          renderKanban();
+        }
       }
     }
 
@@ -224,7 +232,7 @@
       }
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js?v=6.1.0')
+        navigator.serviceWorker.register('./sw.js?v=6.2.0')
           .then((reg) => {
             console.log('[WashQ PWA] Service Worker registrado en alcance:', reg.scope);
             reg.update();
@@ -303,12 +311,26 @@
       dot.style.background = 'var(--status-success)';
     }
 
-    function forcePwaCacheRefresh() {
-      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v5.3.6';
-      if (!confirm(`¿Deseas forzar la actualización de WashQ y limpiar la caché offline? Esto descargará la última versión oficial ${version}.`)) return;
+    async function forcePwaCacheRefresh() {
+      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.2.0';
+      const confirmed = typeof showConfirmDialog === 'function'
+        ? await showConfirmDialog({
+            title: '¿Forzar actualización de WashQ?',
+            message: `Se limpiará la caché del núcleo offline para descargar la última versión oficial ${version}.`,
+            confirmText: 'Actualizar Ahora',
+            cancelText: 'Cancelar',
+            type: 'primary'
+          })
+        : true;
+      if (!confirmed) return;
       if ('caches' in window) {
         caches.keys().then(function(names) {
-          return Promise.all(names.map(name => caches.delete(name)));
+          // Preservar washq-bundles-v1 para no perder módulos offline si hay conexión débil
+          return Promise.all(
+            names
+              .filter(name => name !== 'washq-bundles-v1')
+              .map(name => caches.delete(name))
+          );
         }).then(function() {
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(function(registrations) {

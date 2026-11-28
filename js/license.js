@@ -184,3 +184,156 @@ async function hashPinClient(code, pin) {
     .map(b => b.toString(16).padStart(2, '0'))
     .join('');
 }
+
+// ============================================================================
+// CARGADOR AUTENTICADO DE BUNDLES POR PLAN (TURBO / FULL) + CACHÉ OFFLINE
+// ============================================================================
+const WASHQ_BUNDLES_CACHE = 'washq-bundles-v1';
+window.WashQBundles = window.WashQBundles || {};
+window.__washqBundlesLoaded = window.__washqBundlesLoaded || {};
+
+async function purgeAuthorizedBundles() {
+  try {
+    if ('caches' in window) {
+      await caches.delete(WASHQ_BUNDLES_CACHE);
+    }
+  } catch (e) {}
+  window.WashQBundles = {};
+  window.__washqBundlesLoaded = {};
+}
+
+function executeBundleCode(tier, jsText) {
+  return new Promise((resolve, reject) => {
+    if (window.__washqBundlesLoaded[tier]) {
+      resolve(true);
+      return;
+    }
+    const blob = new Blob([jsText], { type: 'application/javascript; charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const script = document.createElement('script');
+    script.src = url;
+    script.async = false;
+    script.onload = () => {
+      URL.revokeObjectURL(url);
+      window.__washqBundlesLoaded[tier] = true;
+      resolve(true);
+    };
+    script.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err || new Error('Error ejecutando bundle ' + tier));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+async function fetchAndCacheTierBundle(tier, token) {
+  const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.2.0';
+  const cacheKeyUrl = `/__washq_bundle/${tier}?v=${encodeURIComponent(version)}`;
+
+  // 1. Intentar leer desde washq-bundles-v1 (arranque instantáneo offline)
+  if ('caches' in window) {
+    try {
+      const cache = await caches.open(WASHQ_BUNDLES_CACHE);
+      const cachedResp = await cache.match(cacheKeyUrl);
+      if (cachedResp && cachedResp.ok) {
+        const jsText = await cachedResp.text();
+        if (jsText && jsText.length > 20) {
+          await executeBundleCode(tier, jsText);
+          return { ok: true, fromCache: true };
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 2. Descargar desde servidor con token ECDSA firmado
+  if (!token) return { ok: false, errorCode: 'NO_TOKEN' };
+  const resp = await fetch(`/api/bundle?tier=${encodeURIComponent(tier)}&v=${encodeURIComponent(version)}`, {
+    method: 'GET',
+    headers: { 'X-WashQ-License': token },
+    cache: 'no-store'
+  });
+
+  if (resp.status === 403 || resp.status === 401) {
+    const errJson = await resp.json().catch(() => ({}));
+    return { ok: false, status: resp.status, errorCode: errJson.errorCode || 'FORBIDDEN', error: errJson.error };
+  }
+  if (!resp.ok) {
+    return { ok: false, status: resp.status, errorCode: 'FETCH_ERROR' };
+  }
+
+  const jsText = await resp.text();
+  if (!jsText || jsText.length < 20) {
+    return { ok: false, errorCode: 'EMPTY_BUNDLE' };
+  }
+
+  // Guardar en caché separada washq-bundles-v1 y limpiar versiones antiguas de ese tier
+  if ('caches' in window) {
+    try {
+      const cache = await caches.open(WASHQ_BUNDLES_CACHE);
+      const keys = await cache.keys();
+      await Promise.all(
+        keys
+          .filter(req => req.url.includes(`/__washq_bundle/${tier}`))
+          .map(req => cache.delete(req))
+      );
+      await cache.put(cacheKeyUrl, new Response(jsText, {
+        status: 200,
+        headers: { 'Content-Type': 'application/javascript; charset=utf-8' }
+      }));
+    } catch (e) {}
+  }
+
+  await executeBundleCode(tier, jsText);
+  return { ok: true, fromCache: false };
+}
+
+async function loadAuthorizedBundles(planId, token) {
+  const requiredTiers = planId === 'elite'
+    ? ['pro', 'elite']
+    : (planId === 'pro' ? ['pro'] : []);
+
+  const hadLoadedElite = Boolean(window.__washqBundlesLoaded.elite);
+  const hadLoadedPro = Boolean(window.__washqBundlesLoaded.pro);
+  const downgraded = (hadLoadedPro && !requiredTiers.includes('pro')) ||
+                     (hadLoadedElite && !requiredTiers.includes('elite'));
+
+  if (requiredTiers.length === 0) {
+    await purgeAuthorizedBundles();
+    if (downgraded) {
+      window.location.reload();
+      return { ok: true, reloaded: true };
+    }
+    return { ok: true, loaded: [] };
+  }
+
+  if (downgraded) {
+    await purgeAuthorizedBundles();
+    window.location.reload();
+    return { ok: true, reloaded: true };
+  }
+
+  const loaded = [];
+  for (let i = 0; i < requiredTiers.length; i++) {
+    const tier = requiredTiers[i];
+    try {
+      const res = await fetchAndCacheTierBundle(tier, token);
+      if (res.ok) {
+        loaded.push(tier);
+      } else if (res.errorCode === 'DEVICE_REVOKED' || res.errorCode === 'TENANT_INACTIVE' || res.errorCode === 'PLAN_INSUFFICIENT') {
+        await purgeAuthorizedBundles();
+        if (res.errorCode === 'DEVICE_REVOKED' || res.errorCode === 'TENANT_INACTIVE') {
+          if (typeof clearActiveSession === 'function') clearActiveSession();
+          if (typeof verifiedLicenseState !== 'undefined') verifiedLicenseState = null;
+        }
+        if (hadLoadedPro || hadLoadedElite || res.errorCode === 'DEVICE_REVOKED' || res.errorCode === 'TENANT_INACTIVE') {
+          window.location.reload();
+          return { ok: false, errorCode: res.errorCode, reloaded: true };
+        }
+      }
+    } catch (e) {
+      // Sin conexión: si el bundle ya estaba en caché se cargó arriba; si no, degradación elegante
+      console.warn('[WashQ Bundles] No se pudo cargar bundle', tier, e);
+    }
+  }
+  return { ok: true, loaded };
+}

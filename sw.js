@@ -28,8 +28,9 @@ if (isLocalhost) {
     event.respondWith(fetch(event.request));
   });
 } else {
-  // Configuración de Producción PWA Offline
-  const CACHE_NAME = 'washq-core-v6.1.0';
+  // Configuración de Producción PWA Offline (Doble Bucket: núcleo vs bundles por plan)
+  const CORE_CACHE = 'washq-core-v6.2.0';
+  const BUNDLES_CACHE = 'washq-bundles-v1';
   const CORE_ASSETS = [
     '/',
     '/index.html',
@@ -40,7 +41,6 @@ if (isLocalhost) {
     '/js/storage-idb.js',
     '/js/utils.js',
     '/js/state.js',
-    '/js/views/overview.js',
     '/js/views/patio.js',
     '/js/views/caja.js',
     '/js/views/comisiones.js',
@@ -54,14 +54,13 @@ if (isLocalhost) {
     '/assets/icon-512.png',
     '/assets/icon-maskable-192.png',
     '/assets/icon-maskable-512.png',
-    '/assets/apple-touch-icon.png',
-    '/assets/xlsx.full.min.js'
+    '/assets/apple-touch-icon.png'
   ];
 
   self.addEventListener('install', (event) => {
     event.waitUntil(
-      caches.open(CACHE_NAME).then((cache) => {
-        console.log('⚡ [WashQ PWA] Precargando núcleo modular ' + CACHE_NAME);
+      caches.open(CORE_CACHE).then((cache) => {
+        console.log('⚡ [WashQ PWA] Precargando núcleo modular ' + CORE_CACHE);
         return Promise.allSettled(
           CORE_ASSETS.map((url) => cache.add(url).catch((err) => console.warn('[WashQ PWA] No se pudo precargar:', url, err)))
         );
@@ -74,7 +73,8 @@ if (isLocalhost) {
       caches.keys().then((keys) => {
         return Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME) {
+            // Limpiar únicamente cachés del núcleo obsoletas; preservar BUNDLES_CACHE
+            if (key !== CORE_CACHE && key !== BUNDLES_CACHE) {
               console.log('🧹 [WashQ PWA] Eliminando caché obsoleta:', key);
               return caches.delete(key);
             }
@@ -94,7 +94,7 @@ if (isLocalhost) {
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
               const copy = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+              caches.open(CORE_CACHE).then((cache) => cache.put(req, copy));
             }
             return networkResponse;
           })
@@ -108,7 +108,7 @@ if (isLocalhost) {
         if (cachedResponse) {
           fetch(req).then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, networkResponse));
+              caches.open(CORE_CACHE).then((cache) => cache.put(req, networkResponse));
             }
           }).catch(() => {});
           return cachedResponse;
@@ -119,7 +119,7 @@ if (isLocalhost) {
             return networkResponse;
           }
           const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
+          caches.open(CORE_CACHE).then((cache) => {
             if (req.url.startsWith('http') || req.url.startsWith('https')) {
               cache.put(req, responseToCache);
             }

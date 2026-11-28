@@ -337,115 +337,23 @@
     }
 
     function exportCajaReportExcel() {
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowExcelExport: true };
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowExcelExport: false };
       if (plan.allowExcelExport === false) {
         showToast('La exportación a Excel está disponible desde el Plan Turbo.', 'warning');
         return;
       }
-      const todayOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o) && isOrderCollected(o));
-      const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
-
-      if (typeof XLSX !== 'undefined') {
-        const fechaHoy = new Date().toISOString().slice(0, 10);
-
-        // 1. Hoja de Ingresos por Servicios (Jornada de HOY)
-        const ingresosRows = todayOrders.map(o => {
-          const d = o.createdAt ? new Date(o.createdAt) : new Date();
-          return {
-            'Ticket': o.ticketNumber || '',
-            'Fecha': d.toLocaleDateString('es-CO'),
-            'Hora': d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }),
-            'Placa': (o.plate || '').toUpperCase(),
-            'Servicio': o.serviceName || '',
-            'Operario': o.washerName || 'Sin asignar',
-            'Monto (COP)': Number(o.price) || 0,
-            'Comisión (COP)': Number(o.commission) || 0,
-            'Método de Pago': resolvePaymentMethodName(o.paymentMethod)
-          };
-        });
-
-        // 2. Hoja de Gastos (Jornada de HOY)
-        const gastosRows = todayExpenses.map(e => ({
-          'Concepto': e.desc || e.concept || '',
-          'Categoría': e.category || 'General',
-          'Monto (COP)': Number(e.amount) || 0
-        }));
-
-        // 3. Resumen Ejecutivo de Caja (Jornada de HOY)
-        const totalIngresos = todayOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
-        const totalComisiones = todayOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
-        const totalGastos = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-        const balanceNeto = totalIngresos - totalComisiones - totalGastos;
-
-        const resumenRows = [
-          { 'Concepto': 'TOTAL INGRESOS (VENTAS)', 'Valor (COP)': totalIngresos },
-          { 'Concepto': 'TOTAL COMISIONES OPERARIOS', 'Valor (COP)': totalComisiones },
-          { 'Concepto': 'TOTAL GASTOS DE OPERACIÓN', 'Valor (COP)': totalGastos },
-          { 'Concepto': 'BALANCE NETO DISPONIBLE', 'Valor (COP)': balanceNeto }
-        ];
-
-        const wb = XLSX.utils.book_new();
-
-        const wsIngresos = XLSX.utils.json_to_sheet(ingresosRows.length ? ingresosRows : [{ Info: 'Sin ingresos registrados' }]);
-        wsIngresos['!cols'] = [{ wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 32 }, { wch: 22 }, { wch: 15 }, { wch: 15 }, { wch: 16 }];
-        if (ingresosRows.length) {
-          wsIngresos['!autofilter'] = { ref: wsIngresos['!ref'] };
-          const range = XLSX.utils.decode_range(wsIngresos['!ref']);
-          for (let R = 1; R <= range.e.r; ++R) {
-            [6, 7].forEach(C => {
-              const cell = wsIngresos[XLSX.utils.encode_cell({ r: R, c: C })];
-              if (cell && typeof cell.v === 'number') cell.z = '"$"#,##0';
-            });
-          }
-        }
-        XLSX.utils.book_append_sheet(wb, wsIngresos, 'Ingresos');
-
-        const wsGastos = XLSX.utils.json_to_sheet(gastosRows.length ? gastosRows : [{ Info: 'Sin gastos registrados' }]);
-        wsGastos['!cols'] = [{ wch: 32 }, { wch: 18 }, { wch: 15 }];
-        if (gastosRows.length) {
-          wsGastos['!autofilter'] = { ref: wsGastos['!ref'] };
-          const range = XLSX.utils.decode_range(wsGastos['!ref']);
-          for (let R = 1; R <= range.e.r; ++R) {
-            const cell = wsGastos[XLSX.utils.encode_cell({ r: R, c: 2 })];
-            if (cell && typeof cell.v === 'number') cell.z = '"$"#,##0';
-          }
-        }
-        XLSX.utils.book_append_sheet(wb, wsGastos, 'Gastos');
-
-        const wsResumen = XLSX.utils.json_to_sheet(resumenRows);
-        wsResumen['!cols'] = [{ wch: 35 }, { wch: 18 }];
-        const rangeRes = XLSX.utils.decode_range(wsResumen['!ref']);
-        for (let R = 1; R <= rangeRes.e.r; ++R) {
-          const cell = wsResumen[XLSX.utils.encode_cell({ r: R, c: 1 })];
-          if (cell && typeof cell.v === 'number') cell.z = '"$"#,##0';
-        }
-        XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen de Caja');
-
-        XLSX.writeFile(wb, `WashQ_Cuadre_Caja_${fechaHoy}.xlsx`);
+      if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.exportCajaReportExcel === 'function') {
+        window.WashQBundles.pro.exportCajaReportExcel();
         return;
       }
-
-      exportCajaReportCSVFallback();
-    }
-
-    function exportCajaReportCSVFallback() {
-      const todayOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o) && isOrderCollected(o));
-      const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
-      let csv = 'Tipo;Concepto / Placa;Monto COP;Metodo / Categoria\n';
-      todayOrders.forEach(o => {
-        csv += `Ingreso;"${o.plate} - ${o.serviceName}";${o.price};${resolvePaymentMethodName(o.paymentMethod)}\n`;
-      });
-      todayExpenses.forEach(e => {
-        csv += `Gasto;"${e.desc || e.concept || ''}";-${e.amount};${e.category}\n`;
-      });
-      downloadCSV(csv, 'Cuadre_Caja_WashQ.csv');
+      showToast('Módulo Excel cargando o no disponible sin conexión inicial.', 'warning');
     }
 
     function exportCajaReportCSV() {
       exportCajaReportExcel();
     }
 
-    // ================= OPERARIOS (CONTROL TOTAL: CREAR, EDITAR, ELIMINAR) =================
+    // ================= CORTE DE CAJA POR WHATSAPP AL DUEÑO =================
 
     function sendCajaReportWhatsApp() {
       const biz = appState.config;
@@ -457,52 +365,24 @@
       const todayOrders = (appState.orders || []).filter(o => !o.deleted && isOrderToday(o) && isOrderCollected(o));
       const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
 
-      const totalVehiculos = todayOrders.length;
       const totalIngresos = todayOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
       const totalComisiones = todayOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
       const totalGastos = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
-      // Desglose por método de pago (solo jornada de HOY)
-      let pmBreakdown = '';
-      let efectivoCobrado = 0;
-      (appState.paymentMethods || []).forEach(pm => {
-        const pmOrders = todayOrders.filter(o => matchesPaymentMethod(o.paymentMethod, pm));
-        const pmTotal = pmOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
-        const meta = getPaymentMethodMeta(pm);
-        if (meta.key === 'efectivo') efectivoCobrado += pmTotal;
-        if (pmTotal > 0 || pmOrders.length > 0) {
-          pmBreakdown += `- ${pm.name}: ${formatCOP(pmTotal)} (${pmOrders.length} pagos)\n`;
-        }
-      });
-      if (!pmBreakdown) pmBreakdown = '• Sin recaudo registrado hoy\n';
-
-      // Desglose por operario (solo jornada de HOY)
-      let washersBreakdown = '';
-      (appState.washers || []).forEach(w => {
-        const wOrders = todayOrders.filter(o => o.washerId === w.id);
-        const wComm = wOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
-        if (wOrders.length > 0) {
-          washersBreakdown += `- ${w.name}: ${formatCOP(wComm)} (${wOrders.length} vehíc.)\n`;
-        }
-      });
-      if (!washersBreakdown) washersBreakdown = '• Sin comisiones liquidadas hoy\n';
-
-      // Desglose de gastos (solo jornada de HOY)
-      let expensesBreakdown = '';
-      todayExpenses.forEach(e => {
-        expensesBreakdown += `- ${e.desc}: ${formatCOP(e.amount)} (${e.category})\n`;
-      });
-      if (!expensesBreakdown) expensesBreakdown = '• Sin gastos registrados\n';
-
       const netoEnCaja = totalIngresos - totalComisiones - totalGastos;
-      const efectivoFisicoCajon = efectivoCobrado - totalComisiones - totalGastos;
 
-      const cleanBizName = biz.businessName.replace(/&bull;/g, '•');
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { whatsappReducedMode: false };
+      const cleanBizName = (biz.businessName || 'WashQ').replace(/&bull;/g, '•');
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { whatsappReducedMode: true };
 
-      const msg = plan.whatsappReducedMode === true
-        ? `*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Total Ingresos:* ${formatCOP(totalIngresos)}\n*Comisiones de Operarios:* ${formatCOP(totalComisiones)}\n*Gastos Registrados:* ${formatCOP(totalGastos)}\n*Efectivo Neto en Caja:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`
-        : `*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Vehículos Atendidos:* ${totalVehiculos}\n*Total Facturado:* ${formatCOP(totalIngresos)}\n\n*RECAUDO POR CANALES:*\n${pmBreakdown}\n*LIQUIDACIÓN DE OPERARIOS:*\n${washersBreakdown}\n*SALIDAS Y GASTOS DE CAJA:*\n${expensesBreakdown}\n----------------------------------------\n*EFECTIVO EN CAJÓN:* *${formatCOP(efectivoFisicoCajon)}*\n*BALANCE NETO DEL DÍA:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`;
+      const hasFullFormatter = !plan.whatsappReducedMode &&
+        window.WashQBundles && window.WashQBundles.pro &&
+        typeof window.WashQBundles.pro.formatFullCajaWhatsApp === 'function';
+
+      const msg = hasFullFormatter
+        ? window.WashQBundles.pro.formatFullCajaWhatsApp({
+            cleanBizName, todayStr, timeStr, todayOrders, todayExpenses,
+            totalIngresos, totalComisiones, totalGastos, netoEnCaja
+          })
+        : `*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Total Ingresos:* ${formatCOP(totalIngresos)}\n*Comisiones de Operarios:* ${formatCOP(totalComisiones)}\n*Gastos Registrados:* ${formatCOP(totalGastos)}\n*Efectivo Neto en Caja:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`;
 
       const targetPhone = ownerPhone ? (ownerPhone.startsWith('57') ? ownerPhone : '57' + ownerPhone) : '';
       const url = targetPhone 

@@ -80,6 +80,10 @@ function wrapResponse(res) {
     });
     this.end(JSON.stringify(data));
   };
+  res.send = function (body) {
+    this.writeHead(this.statusCode || 200);
+    this.end(body);
+  };
 }
 
 const server = http.createServer((req, res) => {
@@ -89,6 +93,23 @@ const server = http.createServer((req, res) => {
   } catch (e) {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('400 Solicitud inválida');
+    return;
+  }
+
+  // Enrutamiento API para Bundles por Plan (Idéntico a Vercel)
+  if (reqPath === '/api/bundle' || reqPath.startsWith('/api/bundle?')) {
+    const bundleHandler = require('./api/bundle');
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    req.query = Object.fromEntries(parsedUrl.searchParams.entries());
+    wrapResponse(res);
+    bundleHandler(req, res);
+    return;
+  }
+
+  // Bloquear lectura estática de api/_bundles/ con 404
+  if (reqPath.toLowerCase().startsWith('/api/_bundles')) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('404 Archivo no encontrado');
     return;
   }
 

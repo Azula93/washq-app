@@ -182,12 +182,21 @@
           renderAdminSedesList();
           renderLicenseInfo();
           enforcePlanCatalogLimits();
+
+          if (typeof loadAuthorizedBundles === 'function') {
+            const bundleRes = await loadAuthorizedBundles(planId, data.signedToken);
+            if (bundleRes && bundleRes.reloaded) return;
+          }
+
           if (typeof applyRoleInterfaceRestrictions === 'function' && activeTenant) {
             if (appState.currentRole === 'cajero' && PLAN_TIERS[planId].allowCajero === false) {
               setRole('admin');
             } else {
               applyRoleInterfaceRestrictions(appState.currentRole || 'admin');
             }
+          }
+          if (window.WashQBundles && window.WashQBundles.elite && typeof window.WashQBundles.elite.startInactivityWatchdog === 'function') {
+            window.WashQBundles.elite.startInactivityWatchdog();
           }
 
           syncSiblingOrgTenants(code);
@@ -721,6 +730,14 @@
 
       await loadFromStorage(tenant.id);
 
+      // Cargar módulos autorizados por plan (Turbo / Full) antes de renderizar la vista inicial
+      if (typeof loadAuthorizedBundles === 'function') {
+        const activePlanId = getActivePlan().id;
+        const activeToken = typeof getVerifiedLicenseToken === 'function' ? getVerifiedLicenseToken(tenant.code) : '';
+        const bundleRes = await loadAuthorizedBundles(activePlanId, activeToken);
+        if (bundleRes && bundleRes.reloaded) return;
+      }
+
       const liveDateEl = document.getElementById('currentLiveDate');
       if (liveDateEl) liveDateEl.textContent = `${tenant.name} · ${tenant.code}`;
 
@@ -732,7 +749,9 @@
       setRole(role, washerId, washerName);
       lastUserActivityTime = Date.now();
       isScreenLocked = false;
-      if (typeof startInactivityWatchdog === 'function') startInactivityWatchdog();
+      if (window.WashQBundles && window.WashQBundles.elite && typeof window.WashQBundles.elite.startInactivityWatchdog === 'function') {
+        window.WashQBundles.elite.startInactivityWatchdog();
+      }
       if (typeof requestPersistentStorage === 'function') {
         requestPersistentStorage().then(() => {
           if (typeof renderStorageHealthStatus === 'function') renderStorageHealthStatus();
@@ -743,7 +762,7 @@
 
     
 
-    // CONTROL DE INACTIVIDAD Y BLOQUEO AUTOMÁTICO DE PANTALLA
+    // CONTROL DE INACTIVIDAD Y BLOQUEO AUTOMÁTICO DE PANTALLA (Watchdog en full-bundle.js)
     // ==========================================================================
     let lastUserActivityTime = Date.now();
     let isScreenLocked = false;
@@ -758,31 +777,6 @@
     ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'].forEach(evt => {
       window.addEventListener(evt, recordUserActivity, { passive: true });
     });
-
-    function startInactivityWatchdog() {
-      if (inactivityWatchdogInterval) clearInterval(inactivityWatchdogInterval);
-      inactivityWatchdogInterval = setInterval(checkInactivityTimeout, 15000);
-    }
-
-    function checkInactivityTimeout() {
-      const appShell = document.getElementById('appShell');
-      if (!appShell || appShell.style.display === 'none') return;
-      if (isScreenLocked) return;
-
-      const plan = getActivePlan();
-      if (plan.allowInactivityLock !== true) return; // Exclusivo Plan Full
-
-      const timeoutMinutes = appState.config && typeof appState.config.lockTimeoutMinutes === 'number'
-        ? appState.config.lockTimeoutMinutes
-        : 5;
-
-      if (timeoutMinutes <= 0) return; // Desactivado
-
-      const timeoutMs = timeoutMinutes * 60 * 1000;
-      if (Date.now() - lastUserActivityTime >= timeoutMs) {
-        triggerScreenLock();
-      }
-    }
 
     function triggerScreenLock() {
       if (isScreenLocked) return;

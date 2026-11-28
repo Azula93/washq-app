@@ -367,90 +367,38 @@
 
       saveToStorage({ type: 'meta' });
       renderAdminSedesList();
-      if (typeof renderOverview === 'function' && plan.allowOverview !== false) renderOverview();
+      if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.renderOverview === 'function' && plan.allowOverview !== false) {
+        window.WashQBundles.pro.renderOverview();
+      }
       showToast('Configuración guardada exitosamente.', 'success');
     }
 
     function exportBackupJSON() {
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: true };
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: false };
       if (plan.allowBackup === false) {
         showToast('La copia de seguridad (Backup JSON) está disponible desde el Plan Turbo.', 'warning');
         return;
       }
-      const backupPayload = {
-        appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.1.0',
-        exportedAt: new Date().toISOString(),
-        config: appState.config,
-        services: appState.services,
-        washers: appState.washers,
-        paymentMethods: appState.paymentMethods,
-        expenseCategories: appState.expenseCategories,
-        orders: (appState.orders || []).filter(o => !o.deleted),
-        expenses: (appState.expenses || []).filter(e => !e.deleted),
-        nextTicketNumber: appState.nextTicketNumber
-      };
-      const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute('href', url);
-      downloadAnchor.setAttribute('download', `Backup_WashQ_${new Date().toISOString().split('T')[0]}.json`);
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.exportBackupJSON === 'function') {
+        window.WashQBundles.pro.exportBackupJSON();
+        return;
+      }
+      showToast('Módulo de Backup cargando o no disponible sin conexión inicial.', 'warning');
     }
 
     function importBackupJSON(event) {
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: true };
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: false };
       if (plan.allowBackup === false) {
         showToast('La restauración de copias de seguridad está disponible desde el Plan Turbo.', 'warning');
         if (event && event.target) event.target.value = '';
         return;
       }
-      const file = event.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = async function(e) {
-        try {
-          const parsed = JSON.parse(e.target.result);
-          if (parsed && Array.isArray(parsed.services) && Array.isArray(parsed.orders)) {
-            const confirmed = await showConfirmDialog({
-              title: '¿Restaurar copia de seguridad?',
-              message: 'Se reemplazarán los datos actuales del autolavado con la información del archivo seleccionado.',
-              confirmText: 'Restaurar Datos',
-              cancelText: 'Cancelar',
-              type: 'warning'
-            });
-            if (confirmed) {
-              const currentTenantId = activeTenant ? activeTenant.id : appState.tenantId;
-              const currentRole = appState.currentRole;
-              const base = typeof createDefaultAppState === 'function' ? createDefaultAppState(activeTenant) : { ...appState };
-              appState = {
-                ...base,
-                config: { ...base.config, ...(parsed.config && typeof parsed.config === 'object' ? parsed.config : {}) },
-                services: parsed.services,
-                washers: Array.isArray(parsed.washers) ? parsed.washers : base.washers,
-                paymentMethods: Array.isArray(parsed.paymentMethods) ? parsed.paymentMethods : base.paymentMethods,
-                expenseCategories: Array.isArray(parsed.expenseCategories) ? parsed.expenseCategories : base.expenseCategories,
-                orders: parsed.orders,
-                expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-                nextTicketNumber: Number(parsed.nextTicketNumber) || base.nextTicketNumber,
-                tenantId: currentTenantId,
-                currentRole: currentRole
-              };
-              await saveToStorage({ type: 'full' });
-              renderAllViews();
-              showToast('Copia de seguridad restaurada exitosamente.', 'success');
-            }
-          } else {
-            showToast('El archivo seleccionado no tiene el formato válido de respaldo de WashQ.', 'error');
-          }
-        } catch (err) {
-          showToast('Error al leer el archivo de copia: ' + err.message, 'error');
-        }
-      };
-      reader.readAsText(file);
-      event.target.value = '';
+      if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.importBackupJSON === 'function') {
+        window.WashQBundles.pro.importBackupJSON(event);
+        return;
+      }
+      showToast('Módulo de Backup cargando o no disponible sin conexión inicial.', 'warning');
+      if (event && event.target) event.target.value = '';
     }
 
     async function resetDemoData() {
