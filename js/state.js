@@ -105,6 +105,7 @@
 
             renderAdminSedesList();
             renderLicenseInfo();
+            enforcePlanCatalogLimits();
             if (typeof applyRoleInterfaceRestrictions === 'function' && activeTenant) {
               if (appState.currentRole === 'cajero' && PLAN_TIERS[planId].allowCajero === false) {
                 setRole('admin');
@@ -993,6 +994,62 @@
       };
     }
 
+    function enforcePlanCatalogLimits() {
+      const plan = getActivePlan();
+      const washType = (activeTenant && activeTenant.washType) || (appState.config && appState.config.washType) || 'mixto';
+      let changed = false;
+
+      // 1. Filtrar servicios incompatibles con el tipo de lavadero asignado desde Master
+      if (Array.isArray(appState.services)) {
+        const beforeLen = appState.services.length;
+        if (washType === 'solo_motos') {
+          const motoOnly = appState.services.filter(s => s.type === 'moto');
+          if (motoOnly.length > 0 && motoOnly.length !== beforeLen) {
+            appState.services = motoOnly;
+            changed = true;
+          }
+        } else if (washType === 'solo_carros') {
+          const carOnly = appState.services.filter(s => s.type !== 'moto');
+          if (carOnly.length > 0 && carOnly.length !== beforeLen) {
+            appState.services = carOnly;
+            changed = true;
+          }
+        }
+      }
+
+      // 2. Si la sede heredó catálogos predeterminados más grandes que el tope de su plan, recortar
+      const defaultSvcIds = new Set(DEFAULT_SERVICES.map(s => s.id));
+      if (plan.maxServices && Array.isArray(appState.services) && appState.services.length > plan.maxServices) {
+        const allDefault = appState.services.every(s => defaultSvcIds.has(s.id));
+        if (allDefault) {
+          appState.services = appState.services.slice(0, plan.maxServices);
+          changed = true;
+        }
+      }
+
+      const defaultPmIds = new Set(DEFAULT_PAYMENT_METHODS.map(p => p.id));
+      if (plan.maxPaymentMethods && Array.isArray(appState.paymentMethods) && appState.paymentMethods.length > plan.maxPaymentMethods) {
+        const allDefaultPm = appState.paymentMethods.every(p => defaultPmIds.has(p.id));
+        if (allDefaultPm) {
+          appState.paymentMethods = appState.paymentMethods.slice(0, plan.maxPaymentMethods);
+          changed = true;
+        }
+      }
+
+      const defaultCats = new Set(DEFAULT_EXPENSE_CATEGORIES);
+      if (plan.maxExpenseCategories && Array.isArray(appState.expenseCategories) && appState.expenseCategories.length > plan.maxExpenseCategories) {
+        const allDefaultCat = appState.expenseCategories.every(c => defaultCats.has(c));
+        if (allDefaultCat) {
+          appState.expenseCategories = appState.expenseCategories.slice(0, plan.maxExpenseCategories);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        saveToStorage();
+      }
+    }
+
     function loadFromStorage(tenantId) {
       const tId = tenantId || (activeTenant ? activeTenant.id : (appState.tenantId || 'cali-express'));
       const tenantObj = tenantsRegistry.find(t => t.id === tId) || activeTenant;
@@ -1023,6 +1080,7 @@
           if (!appState.expenseCategories || appState.expenseCategories.length === 0) {
             appState.expenseCategories = [...freshBase.expenseCategories];
           }
+          enforcePlanCatalogLimits();
         } else {
           appState = freshBase;
           if (tId === 'cali-express') {

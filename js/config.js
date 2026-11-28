@@ -3,9 +3,9 @@
  * Define los planes de licencia, tenants iniciales, catálogo y estructura base de appState.
  */
 
-const WASHQ_APP_VERSION = 'v5.3.8';
+const WASHQ_APP_VERSION = 'v5.3.9';
 const WASHQ_BUILD_DATE = '28-Nov-2026';
-const WASHQ_CACHE_ID = 'washq-v5.3.8-kodiquett';
+const WASHQ_CACHE_ID = 'washq-v5.3.9-kodiquett';
 
 const DEFAULT_TENANTS = [
       {

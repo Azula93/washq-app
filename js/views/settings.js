@@ -5,8 +5,26 @@
 
     function renderServicesConfig() {
       const tbody = document.getElementById('servicesConfigTableBody');
+      if (!tbody) return;
       tbody.innerHTML = '';
-      appState.services.forEach(s => {
+
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxServices: 999, name: 'WashQ' };
+      const maxSvc = plan.maxServices || 999;
+      const washType = typeof getSedeWashType === 'function' ? getSedeWashType() : 'mixto';
+      const visibleServices = (appState.services || []).filter(s => {
+        if (washType === 'solo_motos') return s.type === 'moto';
+        if (washType === 'solo_carros') return s.type !== 'moto';
+        return true;
+      });
+
+      const subEl = document.getElementById('servicesLimitSubtitle');
+      if (subEl) {
+        subEl.textContent = maxSvc < 900
+          ? `${visibleServices.length} de ${maxSvc} servicios permitidos en ${plan.name}`
+          : 'Precios en pesos colombianos, tiempos de lavado y comisiones (ilimitados)';
+      }
+
+      visibleServices.forEach(s => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td style="text-transform: capitalize;">${escapeHtml(s.type)}</td>
@@ -28,6 +46,17 @@
       if ((appState.services || []).length >= maxSvc) {
         showToast(`Tu ${plan.name} permite máximo ${maxSvc} servicios. Elimina uno o actualiza tu plan.`, 'warning');
         return;
+      }
+      const typeSel = document.getElementById('serviceTypeSelect');
+      const washType = typeof getSedeWashType === 'function' ? getSedeWashType() : 'mixto';
+      if (typeSel) {
+        Array.from(typeSel.options).forEach(opt => {
+          if (washType === 'solo_motos') opt.disabled = opt.value !== 'moto';
+          else if (washType === 'solo_carros') opt.disabled = opt.value === 'moto';
+          else opt.disabled = false;
+        });
+        if (washType === 'solo_motos') typeSel.value = 'moto';
+        else if (washType === 'solo_carros' && typeSel.value === 'moto') typeSel.value = 'carro';
       }
       document.getElementById('serviceEditId').value = '';
       document.getElementById('modalServiceTitle').textContent = 'Nueva Tarifa de Servicio';
@@ -136,6 +165,16 @@
       const tbody = document.getElementById('configPaymentMethodsTableBody');
       if (!tbody) return;
       tbody.innerHTML = '';
+
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxPaymentMethods: 999, name: 'WashQ' };
+      const maxPm = plan.maxPaymentMethods || 999;
+      const subEl = document.getElementById('paymentMethodsLimitSubtitle');
+      if (subEl) {
+        subEl.textContent = maxPm < 900
+          ? `${(appState.paymentMethods || []).length} de ${maxPm} métodos permitidos en ${plan.name}`
+          : 'Administra los canales de recaudo (ilimitados)';
+      }
+
       appState.paymentMethods.forEach(pm => {
         const tr = document.createElement('tr');
         tr.innerHTML = `

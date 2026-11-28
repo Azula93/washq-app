@@ -5,14 +5,21 @@
 
     function renderCaja() {
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowExcelExport: true, allowOverview: true };
+      const isBasic = plan.allowOverview === false;
       const btnCajaExcel = document.getElementById('btnCajaExportExcel');
       if (btnCajaExcel) {
         btnCajaExcel.style.display = plan.allowExcelExport === false ? 'none' : '';
       }
       const statNetCard = document.getElementById('cajaStatNetCard');
       if (statNetCard) {
-        statNetCard.style.display = plan.allowOverview === false ? 'none' : '';
+        statNetCard.style.display = isBasic ? 'none' : '';
       }
+      const channelsPanel = document.getElementById('cajaChannelsPanel');
+      const waBasicBtn = document.getElementById('btnCajaWhatsAppBasic');
+      const splitGrid = document.getElementById('cajaColumnsSplit');
+      if (channelsPanel) channelsPanel.style.display = isBasic ? 'none' : '';
+      if (waBasicBtn) waBasicBtn.style.display = isBasic ? 'inline-flex' : 'none';
+      if (splitGrid) splitGrid.style.gridTemplateColumns = isBasic ? '1fr' : '';
 
       // Filtrar estrictamente órdenes cobradas/entregadas y gastos de la jornada de HOY
       const todayCollectedOrders = (appState.orders || []).filter(o => isOrderToday(o) && isOrderCollected(o));
@@ -275,6 +282,16 @@
       const container = document.getElementById('configCategoriesList');
       if (!container) return;
       container.innerHTML = '';
+
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxExpenseCategories: 999, name: 'WashQ' };
+      const maxCats = plan.maxExpenseCategories || 999;
+      const subEl = document.getElementById('expenseCategoriesLimitSubtitle');
+      if (subEl) {
+        subEl.textContent = maxCats < 900
+          ? `${(appState.expenseCategories || []).length} de ${maxCats} categorías permitidas en ${plan.name}`
+          : 'Añade o elimina tipos de salida de dinero (ilimitadas)';
+      }
+
       appState.expenseCategories.forEach(cat => {
         const pill = document.createElement('span');
         pill.className = 'queue-status-tag tag-waiting';

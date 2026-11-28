@@ -472,9 +472,9 @@
           </div>
         </div>
 
-        <div class="caja-columns-split">
+        <div class="caja-columns-split" id="cajaColumnsSplit">
           <!-- Métodos de Pago -->
-          <div class="caja-panel">
+          <div class="caja-panel" id="cajaChannelsPanel">
             <div class="card-top-bar">
               <div>
                 <h3 class="card-title">Canales de Recaudo</h3>
@@ -497,7 +497,10 @@
                 <h3 class="card-title">Gastos del Día</h3>
                 <p class="card-subtitle">Control de gastos e insumos</p>
               </div>
-              <div style="display: flex; gap: 8px;">
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button class="btn-card-action" id="btnCajaWhatsAppBasic" style="display: none; background: #25D366; color: #FFFFFF; font-weight: 700; border: none; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(37,211,102,0.25);" onclick="sendCajaReportWhatsApp()">
+                  <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 5px;"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>Enviar Reporte</span>
+                </button>
                 <button class="btn-card-action" style="font-size: 0.75rem;" onclick="openCategoryManagerModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>Categorías</button>
                 <button class="btn-quick-new" style="padding: 5px 12px; font-size: 0.78rem;" onclick="openExpenseModal()">+ Nuevo Gasto</button>
               </div>
@@ -648,7 +651,7 @@
               <div class="card-top-bar" style="margin-bottom: 10px;">
                 <div>
                   <h4 style="font-size: 0.95rem; font-weight: 700;">Tipos de Gasto Configurados</h4>
-                  <p class="card-subtitle">Añade o elimina tipos de salida de dinero</p>
+                  <p class="card-subtitle" id="expenseCategoriesLimitSubtitle">Añade o elimina tipos de salida de dinero</p>
                 </div>
                 <button class="btn-card-action" style="font-size: 0.76rem;" onclick="promptNewCategory()">+ Añadir Tipo</button>
               </div>
@@ -692,7 +695,7 @@
             <div class="card-top-bar">
               <div>
                 <h3 class="card-title">Servicios y Tarifas</h3>
-                <p class="card-subtitle">Precios en pesos colombianos, tiempos de lavado y comisiones</p>
+                <p class="card-subtitle" id="servicesLimitSubtitle">Precios en pesos colombianos, tiempos de lavado y comisiones</p>
               </div>
               <button class="btn-quick-new" style="padding: 5px 12px; font-size: 0.78rem;" onclick="openNewServiceModal()">+ Añadir Tarifa</button>
             </div>
@@ -716,7 +719,7 @@
               <div class="card-top-bar" style="margin-bottom: 10px;">
                 <div>
                   <h4 style="font-size: 0.95rem; font-weight: 700;">Métodos de Pago Habilitados</h4>
-                  <p class="card-subtitle">Administra los canales de recaudo</p>
+                  <p class="card-subtitle" id="paymentMethodsLimitSubtitle">Administra los canales de recaudo</p>
                 </div>
                 <button class="btn-card-action" style="font-size: 0.76rem;" onclick="promptNewPaymentMethod()">+ Añadir Método</button>
               </div>
