@@ -37,7 +37,7 @@
             <div class="payment-row-left" style="display: flex; align-items: center; gap: 8px;">
               <span style="width: 8px; height: 8px; border-radius: 50%; background: ${meta.color}; display: inline-block; flex-shrink: 0;"></span>
               <span style="display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: ${meta.bg}; flex-shrink: 0;">${meta.iconSvg}</span>
-              <span style="font-weight: 600; font-size: 0.88rem; color: var(--text-title);">${pm.name}</span>
+              <span style="font-weight: 600; font-size: 0.88rem; color: var(--text-title);">${escapeHtml(pm.name)}</span>
               <span style="font-size: 0.74rem; color: var(--text-muted);">(${pmOrders.length} pagos)</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">

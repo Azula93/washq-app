@@ -215,7 +215,7 @@
               <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
                 <span class="treemap-rank-badge" style="font-family: var(--font-mono); font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: var(--radius-pill); background: ${isLead ? 'var(--accent-primary)' : 'rgba(116, 116, 132, 0.15)'}; color: ${isLead ? '#fff' : 'inherit'}; flex-shrink: 0;">#${idx + 1}</span>
                 <div style="min-width: 0; overflow: hidden;">
-                  <div class="treemap-name" style="text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">${w.name}</div>
+                  <div class="treemap-name" style="text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">${escapeHtml(w.name)}</div>
                   <div class="treemap-count">${w.count} ${w.count === 1 ? 'servicio' : 'servicios'}</div>
                 </div>
               </div>
@@ -303,7 +303,7 @@
             <div class="payment-row-left" style="display: flex; align-items: center; gap: 8px;">
               <span style="width: 8px; height: 8px; border-radius: 50%; background: ${stat.meta.color}; display: inline-block; flex-shrink: 0;"></span>
               <span style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: ${stat.meta.bg}; flex-shrink: 0;">${stat.meta.iconSvg}</span>
-              <span style="font-size: 0.84rem; font-weight: 600; color: var(--text-title);">${stat.pm.name}</span>
+              <span style="font-size: 0.84rem; font-weight: 600; color: var(--text-title);">${escapeHtml(stat.pm.name)}</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
               <span class="payment-row-val" style="font-size: 0.86rem; font-weight: 700; font-family: var(--font-mono); color: var(--text-title);">${formatCOP(stat.total)}</span>

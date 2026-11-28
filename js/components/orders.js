@@ -206,8 +206,8 @@
           appState.selectedServiceId = s.id;
         };
         card.innerHTML = `
-          <div class="svc-card-name">${s.name}</div>
-          <div class="svc-card-price">${formatCOP(s.price)} &bull; ${s.duration} min</div>
+          <div class="svc-card-name">${escapeHtml(s.name)}</div>
+          <div class="svc-card-price">${formatCOP(s.price)} &bull; ${escapeHtml(s.duration)} min</div>
         `;
         grid.appendChild(card);
       });

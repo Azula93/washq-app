@@ -44,10 +44,10 @@
         card.innerHTML = `
           <div class="washer-card-top" style="border-bottom: 1px solid var(--border-subtle); padding-bottom: 14px;">
             <div style="display:flex; align-items:center; gap:14px;">
-              <div class="washer-avatar-large" style="width: 52px; height: 52px; font-size: 1.3rem; background: var(--accent-primary); color: #fff;">${myProfile.name.charAt(0)}</div>
+              <div class="washer-avatar-large" style="width: 52px; height: 52px; font-size: 1.3rem; background: var(--accent-primary); color: #fff;">${escapeHtml((myProfile.name || '?').charAt(0))}</div>
               <div>
-                <strong style="font-size: 1.15rem; color: var(--text-title);">${myProfile.name}</strong>
-                <p style="font-size: 0.78rem; color: var(--text-muted);">${myProfile.phone || 'Operario en Turno'}</p>
+                <strong style="font-size: 1.15rem; color: var(--text-title);">${escapeHtml(myProfile.name)}</strong>
+                <p style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(myProfile.phone || 'Operario en Turno')}</p>
               </div>
             </div>
             <span class="washer-status-pill" style="background: var(--status-success-bg); color: var(--status-success); font-weight: 700;">Turno Activo</span>
@@ -86,9 +86,9 @@
                   <tbody>
                     ${myDeliveredOrders.map(o => `
                       <tr>
-                        <td><span class="colombian-plate" style="font-size:0.75rem; padding: 2px 6px;">${o.plate}</span></td>
-                        <td style="font-weight: 600;">${o.serviceName}</td>
-                        <td><span style="font-size:0.75rem; text-transform:capitalize;">${o.vehicleType}</span></td>
+                        <td><span class="colombian-plate" style="font-size:0.75rem; padding: 2px 6px;">${escapeHtml(o.plate)}</span></td>
+                        <td style="font-weight: 600;">${escapeHtml(o.serviceName)}</td>
+                        <td><span style="font-size:0.75rem; text-transform:capitalize;">${escapeHtml(o.vehicleType)}</span></td>
                         <td style="text-align: right; font-family: var(--font-mono); font-weight: 700; color: var(--accent-primary);">${formatCOP(o.commission || 0)}</td>
                       </tr>
                     `).join('')}

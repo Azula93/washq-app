@@ -494,7 +494,7 @@
       loadFromStorage(tenant.id);
 
       const liveDateEl = document.getElementById('currentLiveDate');
-      if (liveDateEl) liveDateEl.innerHTML = tenant.name + ' &middot; ' + tenant.code;
+      if (liveDateEl) liveDateEl.textContent = `${tenant.name} · ${tenant.code}`;
 
       const authScreen = document.getElementById('authScreen');
       const appShell = document.getElementById('appShell');

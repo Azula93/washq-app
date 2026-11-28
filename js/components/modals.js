@@ -192,7 +192,7 @@
 
         const welcomeTxt = document.getElementById('patioWasherWelcomeText');
         if (welcomeTxt) {
-          welcomeTxt.innerHTML = `Operario en Turno: <strong>${appState.currentWasherName || 'Operario'}</strong>`;
+          welcomeTxt.innerHTML = `Operario en Turno: <strong>${escapeHtml(appState.currentWasherName || 'Operario')}</strong>`;
         }
 
         if (currentViewId !== 'patio' && currentViewId !== 'comisiones' && currentViewId !== 'historial') {
