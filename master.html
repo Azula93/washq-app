@@ -344,6 +344,62 @@
       display: block;
       margin-top: 4px;
     }
+
+    /* TOASTS ESTILO WASHQ */
+    .toast-container {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 99999;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 360px;
+      pointer-events: none;
+    }
+    .washq-toast {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      font-size: 0.84rem;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(-8px) scale(0.98);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    .washq-toast.toast-show { opacity: 1; transform: translateY(0) scale(1); }
+    .washq-toast.toast-hide { opacity: 0; transform: translateY(-6px) scale(0.98); }
+    .toast-icon-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .toast-success .toast-icon-badge { background: rgba(16, 185, 129, 0.16); color: var(--emerald); }
+    .toast-error .toast-icon-badge { background: rgba(239, 68, 68, 0.16); color: #EF4444; }
+    .toast-warning .toast-icon-badge { background: rgba(245, 158, 11, 0.16); color: #F59E0B; }
+    .toast-info .toast-icon-badge { background: rgba(59, 130, 246, 0.16); color: var(--blue); }
+    .toast-msg-text { flex: 1; line-height: 1.35; }
+    .toast-close-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 1.1rem;
+      cursor: pointer;
+      padding: 0 2px;
+      line-height: 1;
+    }
+    .toast-close-btn:hover { color: var(--text-main); }
   </style>
 </head>
 <body>
@@ -597,6 +653,44 @@
         .replace(/'/g, '&#39;');
     }
 
+    function showMasterToast(message, type = 'info', duration = 3600) {
+      let container = document.getElementById('masterToastContainer');
+      if (!container) {
+        container = document.createElement('div');
+        container.id = 'masterToastContainer';
+        container.className = 'toast-container';
+        document.body.appendChild(container);
+      }
+
+      const toast = document.createElement('div');
+      toast.className = 'washq-toast toast-' + type;
+
+      let iconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
+      if (type === 'success') {
+        iconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+      } else if (type === 'error') {
+        iconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+      } else if (type === 'warning') {
+        iconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
+      }
+
+      toast.innerHTML = `
+        <div class="toast-icon-badge">${iconSvg}</div>
+        <div class="toast-msg-text"></div>
+        <button type="button" class="toast-close-btn" onclick="this.parentElement.remove()" title="Cerrar">&times;</button>
+      `;
+      toast.querySelector('.toast-msg-text').textContent = String(message == null ? '' : message);
+
+      container.appendChild(toast);
+      requestAnimationFrame(() => toast.classList.add('toast-show'));
+
+      setTimeout(() => {
+        toast.classList.remove('toast-show');
+        toast.classList.add('toast-hide');
+        setTimeout(() => { if (toast.parentElement) toast.remove(); }, 250);
+      }, duration);
+    }
+
     function authHeaders(key = activeMasterKey) {
       return {
         'Content-Type': 'application/json',
@@ -692,7 +786,7 @@
         const isBranch = t.orgId && t.orgId !== t.code;
         const orgTag = isBranch
           ? `<span class="history-tag" style="color: var(--emerald);">Sucursal de ${esc(t.orgId)}</span>`
-          : `<span class="history-tag">Independiente · PIN Admin: ${esc(t.adminPin || '1234')}</span>`;
+          : `<span class="history-tag">Negocio independiente</span>`;
 
         return `
           <tr>
@@ -740,10 +834,10 @@
       .then(r => r.json())
       .then(res => {
         if (res && res.ok) {
-          alert(`¡Plan de ${code} actualizado a ${newPlan.toUpperCase()} exitosamente!`);
+          showMasterToast(`Plan de ${code} actualizado a ${newPlan.toUpperCase()}.`, 'success');
           loadMasterData();
         } else {
-          alert(res.error || 'Error al actualizar plan');
+          showMasterToast((res && res.error) || 'Error al actualizar plan', 'error');
         }
       });
     }
@@ -776,11 +870,11 @@
       const note = document.getElementById('newTenantNote').value.trim();
 
       if (!code || !name) {
-        alert('Código de sede y nombre de autolavado son obligatorios.');
+        showMasterToast('Código de sede y nombre de autolavado son obligatorios.', 'warning');
         return;
       }
       if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
-        alert('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.');
+        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
       }
 
@@ -803,11 +897,11 @@
       .then(r => r.json())
       .then(res => {
         if (res && res.ok) {
-          alert(`¡Autolavado "${name}" (${code}) registrado con éxito en Plan ${plan.toUpperCase()}!\nPIN Admin: ${adminPin} | PIN Cajero: ${cajeroPin}`);
+          showMasterToast(`Autolavado "${name}" (${code}) creado con éxito.`, 'success');
           closeModal('modalNewTenant');
           loadMasterData();
         } else {
-          alert(res.error || 'Error al registrar autolavado');
+          showMasterToast((res && res.error) || 'Error al registrar autolavado', 'error');
         }
       });
     }
@@ -844,11 +938,11 @@
       const note = document.getElementById('editTenantNote').value.trim() || 'Datos corregidos en Consola Master';
 
       if (!newCode || !name) {
-        alert('El código y el nombre del autolavado son obligatorios.');
+        showMasterToast('El código y el nombre del autolavado son obligatorios.', 'warning');
         return;
       }
       if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
-        alert('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.');
+        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
       }
 
@@ -873,11 +967,11 @@
       .then(r => r.json())
       .then(res => {
         if (res && res.ok) {
-          alert('¡Datos del autolavado actualizados con éxito!');
+          showMasterToast(`Datos de "${name}" actualizados con éxito.`, 'success');
           closeModal('modalEditTenant');
           loadMasterData();
         } else {
-          alert(res.error || 'Error al actualizar autolavado');
+          showMasterToast((res && res.error) || 'Error al actualizar autolavado', 'error');
         }
       });
     }
@@ -899,11 +993,11 @@
       .then(r => r.json())
       .then(res => {
         if (res && res.ok) {
-          alert(`Autolavado ${origCode} eliminado.`);
+          showMasterToast(`Autolavado ${origCode} eliminado.`, 'info');
           closeModal('modalEditTenant');
           loadMasterData();
         } else {
-          alert(res.error || 'Error al eliminar autolavado');
+          showMasterToast((res && res.error) || 'Error al eliminar autolavado', 'error');
         }
       });
     }
