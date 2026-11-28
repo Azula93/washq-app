@@ -673,6 +673,45 @@
     </div>
   </div>
 
+  <!-- MODAL CONFIRMACIÓN SEGURA DE CAMBIO DE PLAN -->
+  <div class="modal-overlay" id="modalChangePlan">
+    <div class="modal-sheet">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+        <h3 class="modal-title">Confirmar Cambio de Plan</h3>
+        <span class="badge-code" id="cpTenantCodeDisplay">CALI-01</span>
+      </div>
+      <p class="modal-desc" id="cpPlanTransitionDesc">Esta acción regenera la licencia firmada y actualiza los límites de la sede.</p>
+
+      <input type="hidden" id="cpTenantCode">
+      <input type="hidden" id="cpNewPlan">
+
+      <div class="form-group">
+        <label class="form-label">Motivo del cambio</label>
+        <select id="cpReasonSelect" class="form-select">
+          <option value="Pago de upgrade confirmado">Pago de upgrade confirmado</option>
+          <option value="Corrección administrativa">Corrección administrativa</option>
+          <option value="Ajuste de contrato">Ajuste de contrato</option>
+          <option value="Promoción / Cortesía">Promoción / Cortesía</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Referencia de pago o comprobante (opcional)</label>
+        <input type="text" id="cpPaymentRef" class="form-input" placeholder="Ej: Nequi #849201 · $120.000 COP">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Confirma tu Clave Maestra para autorizar</label>
+        <input type="password" id="cpConfirmMasterKey" class="form-input" placeholder="Digita tu clave maestra" autocomplete="off">
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 18px;">
+        <button class="btn btn-secondary" style="flex: 1; justify-content: center;" onclick="closeModal('modalChangePlan')">Cancelar</button>
+        <button class="btn btn-primary" style="flex: 1; justify-content: center;" onclick="confirmPlanChangeSubmit()">Autorizar y Actualizar</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let activeMasterKey = sessionStorage.getItem('washq_master_key') || '';
     let tenantsData = {};
@@ -918,12 +957,48 @@
       const select = document.getElementById(`selPlan_${code}`);
       if (!select) return;
       const newPlan = select.value;
-      const note = prompt(`Ingresa una nota para el cambio de plan del autolavado ${code} (ej: Pagó upgrade a Élite $380k):`, 'Upgrade de plan');
-      if (note === null) return;
+      const t = tenantsData[code];
+      const planLabels = { express: 'BÁSICO', pro: 'TURBO', elite: 'FULL' };
+      const currentPlan = (t && t.plan) ? t.plan : 'express';
+
+      if (currentPlan === newPlan) {
+        showMasterToast(`La sede ${code} ya tiene activo el Plan ${planLabels[newPlan] || newPlan}.`, 'info');
+        return;
+      }
+
+      document.getElementById('cpTenantCode').value = code;
+      document.getElementById('cpNewPlan').value = newPlan;
+      document.getElementById('cpTenantCodeDisplay').textContent = code;
+      document.getElementById('cpPlanTransitionDesc').textContent =
+        `Cambiar "${t ? t.name : code}" de Plan ${planLabels[currentPlan] || currentPlan} a Plan ${planLabels[newPlan] || newPlan}. Se emitirá nueva secuencia de licencia firmada.`;
+      document.getElementById('cpReasonSelect').value = 'Pago de upgrade confirmado';
+      document.getElementById('cpPaymentRef').value = '';
+      document.getElementById('cpConfirmMasterKey').value = '';
+      document.getElementById('modalChangePlan').classList.add('active');
+      setTimeout(() => document.getElementById('cpConfirmMasterKey').focus(), 100);
+    }
+
+    function confirmPlanChangeSubmit() {
+      const code = document.getElementById('cpTenantCode').value;
+      const newPlan = document.getElementById('cpNewPlan').value;
+      const reason = document.getElementById('cpReasonSelect').value;
+      const ref = document.getElementById('cpPaymentRef').value.trim();
+      const enteredKey = document.getElementById('cpConfirmMasterKey').value.trim();
+
+      if (!enteredKey) {
+        showMasterToast('Debes confirmar tu clave maestra para autorizar el cambio de plan.', 'warning');
+        return;
+      }
+
+      const note = ref ? `${reason} (${ref})` : reason;
+      const planLabels = { express: 'BÁSICO', pro: 'TURBO', elite: 'FULL' };
 
       fetch('/api/licenses', {
         method: 'POST',
-        headers: authHeaders(),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + enteredKey
+        },
         body: JSON.stringify({
           action: 'updatePlan',
           code,
@@ -934,10 +1009,11 @@
       .then(r => r.json())
       .then(res => {
         if (res && res.ok) {
-          showMasterToast(`Plan de ${code} actualizado a ${newPlan.toUpperCase()}.`, 'success');
+          showMasterToast(`Plan de ${code} actualizado a ${planLabels[newPlan] || newPlan}.`, 'success');
+          closeModal('modalChangePlan');
           loadMasterData();
         } else {
-          showMasterToast((res && res.error) || 'Error al actualizar plan', 'error');
+          showMasterToast((res && res.error) || 'Clave maestra incorrecta o error al actualizar plan', 'error');
         }
       });
     }

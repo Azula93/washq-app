@@ -51,8 +51,8 @@ create index if not exists idx_washq_devices_tenant on public.washq_devices (ten
 -- únicamente desde api/licenses.js usando SUPABASE_SECRET_KEY / SERVICE_ROLE_KEY en Vercel.
 alter table public.washq_licenses enable row level security;
 alter table public.washq_devices enable row level security;
-grant all on table public.washq_licenses to service_role;
-grant all on table public.washq_devices to service_role;
+grant all on table public.washq_licenses to service_role, postgres;
+grant all on table public.washq_devices to service_role, postgres;
 
 -- Semilla inicial de ejemplo (CALI-01)
 insert into public.washq_licenses (code, name, city, owner_phone, plan, status, created_at, history)
