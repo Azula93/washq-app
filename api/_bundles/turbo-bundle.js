@@ -620,6 +620,221 @@
     event.target.value = '';
   }
 
+  // ============================================================================
+  // SINCRONIZACIÓN EN VIVO OFFLINE-FIRST (SOLO TURBO Y FULL -> POST /api/sync)
+  // ============================================================================
+  const syncClient = (function () {
+    let pollTimer = null;
+    let soonTimer = null;
+    let inFlight = false;
+    let backoffMs = 0;
+    let nextAllowedAt = 0;
+    let listenersAttached = false;
+
+    function isSyncAllowedNow() {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+      if (typeof activeTenant === 'undefined' || !activeTenant || !activeTenant.code) return false;
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
+      return Boolean(plan && plan.allowCloudSync === true);
+    }
+
+    async function runSyncCycle() {
+      if (inFlight || !isSyncAllowedNow()) return;
+      if (Date.now() < nextAllowedAt) return;
+
+      const tenantId = appState.tenantId || activeTenant.id;
+      const tenantCode = String(activeTenant.code || '').toUpperCase();
+      const token = typeof getVerifiedLicenseToken === 'function' ? getVerifiedLicenseToken(tenantCode) : '';
+      if (!token) return;
+
+      inFlight = true;
+      try {
+        // 1. DRENAR PUSH PRIMERO (strict push-before-pull)
+        if (typeof getPendingSyncOps === 'function') {
+          let pending = await getPendingSyncOps(tenantId);
+          while (pending.length > 0) {
+            const batch = pending.slice(0, 100);
+            const resp = await fetch('/api/sync', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-WashQ-License': token
+              },
+              body: JSON.stringify({ action: 'push', ops: batch })
+            });
+            if (resp.status === 403 || resp.status === 401) {
+              const err = await resp.json().catch(() => ({}));
+              await handleSyncAuthFailure(err.errorCode);
+              return;
+            }
+            if (!resp.ok) throw new Error('Sync push HTTP ' + resp.status);
+            const data = await resp.json();
+            if (data && Array.isArray(data.ackIds) && data.ackIds.length > 0 && typeof ackSyncOps === 'function') {
+              await ackSyncOps(data.ackIds);
+            }
+            if (!data || !data.ackIds || data.ackIds.length === 0) break;
+            pending = await getPendingSyncOps(tenantId);
+          }
+        }
+
+        // 2. PULL INCREMENTAL PAGINADO (ignorando entityIds aún pendientes en sync_queue)
+        const cursorKey = 'sync_cursor_' + tenantCode;
+        let since = typeof idbGetSystem === 'function' ? (await idbGetSystem(cursorKey) || '') : '';
+        let anyChanged = false;
+        let pages = 0;
+
+        while (pages < 10) {
+          pages++;
+          const resp = await fetch('/api/sync', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-WashQ-License': token
+            },
+            body: JSON.stringify({ action: 'pull', since, limit: 500 })
+          });
+          if (resp.status === 403 || resp.status === 401) {
+            const err = await resp.json().catch(() => ({}));
+            await handleSyncAuthFailure(err.errorCode);
+            return;
+          }
+          if (!resp.ok) throw new Error('Sync pull HTTP ' + resp.status);
+          const data = await resp.json();
+          if (!data || !data.ok) break;
+
+          const currentPending = typeof getPendingSyncOps === 'function' ? await getPendingSyncOps(tenantId) : [];
+          const pendingOrderIds = new Set(currentPending.filter(o => o.entityType === 'order').map(o => o.entityId));
+          const pendingExpenseIds = new Set(currentPending.filter(o => o.entityType === 'expense').map(o => o.entityId));
+          const skipMeta = currentPending.some(o => o.entityType === 'meta');
+
+          if (typeof applyPulledSyncBatch === 'function') {
+            const res = await applyPulledSyncBatch(tenantId, {
+              meta: data.meta,
+              orders: data.orders || [],
+              expenses: data.expenses || [],
+              pendingOrderIds,
+              pendingExpenseIds,
+              skipMeta
+            });
+            if (res && res.changed) {
+              anyChanged = true;
+              mergePulledIntoAppState(data, pendingOrderIds, pendingExpenseIds, skipMeta);
+            }
+          }
+
+          if (data.nextCursor && data.nextCursor !== since) {
+            since = data.nextCursor;
+            if (typeof idbSetSystem === 'function') await idbSetSystem(cursorKey, since);
+          }
+          if (!data.hasMore) break;
+        }
+
+        backoffMs = 0;
+        nextAllowedAt = 0;
+        if (anyChanged && typeof renderAllViews === 'function') {
+          renderAllViews();
+        }
+      } catch (e) {
+        backoffMs = backoffMs ? Math.min(120000, backoffMs * 2) : 5000;
+        nextAllowedAt = Date.now() + backoffMs;
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    function mergePulledIntoAppState(data, pendingOrderIds, pendingExpenseIds, skipMeta) {
+      if (data.meta && data.meta.payload && !skipMeta) {
+        const m = data.meta.payload;
+        if (m.config && typeof m.config === 'object') appState.config = { ...appState.config, ...m.config };
+        if (Array.isArray(m.services)) appState.services = m.services;
+        if (Array.isArray(m.washers)) appState.washers = m.washers;
+        if (Array.isArray(m.paymentMethods)) appState.paymentMethods = m.paymentMethods;
+        if (Array.isArray(m.expenseCategories)) appState.expenseCategories = m.expenseCategories;
+        if (Number(m.nextTicketNumber) > (Number(appState.nextTicketNumber) || 1)) {
+          appState.nextTicketNumber = Number(m.nextTicketNumber);
+        }
+      }
+
+      if (Array.isArray(data.orders) && data.orders.length > 0) {
+        const map = new Map((appState.orders || []).map(o => [o.id, o]));
+        data.orders.forEach(row => {
+          if (!row || !row.id || pendingOrderIds.has(row.id)) return;
+          map.set(row.id, {
+            ...(row.payload || {}),
+            id: row.id,
+            deleted: Boolean(row.deleted),
+            updatedAt: Date.parse(row.client_updated_at || '') || Date.now()
+          });
+        });
+        appState.orders = Array.from(map.values()).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+      }
+
+      if (Array.isArray(data.expenses) && data.expenses.length > 0) {
+        const map = new Map((appState.expenses || []).map(e => [e.id, e]));
+        data.expenses.forEach(row => {
+          if (!row || !row.id || pendingExpenseIds.has(row.id)) return;
+          map.set(row.id, {
+            ...(row.payload || {}),
+            id: row.id,
+            deleted: Boolean(row.deleted),
+            updatedAt: Date.parse(row.client_updated_at || '') || Date.now()
+          });
+        });
+        appState.expenses = Array.from(map.values()).sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0));
+      }
+    }
+
+    async function handleSyncAuthFailure(errorCode) {
+      stop();
+      if (errorCode === 'DEVICE_REVOKED' || errorCode === 'TENANT_INACTIVE' || errorCode === 'PLAN_INSUFFICIENT') {
+        if (typeof purgeAuthorizedBundles === 'function') await purgeAuthorizedBundles();
+        if (errorCode === 'DEVICE_REVOKED' || errorCode === 'TENANT_INACTIVE') {
+          if (typeof clearActiveSession === 'function') clearActiveSession();
+          if (typeof verifiedLicenseState !== 'undefined') verifiedLicenseState = null;
+        }
+        window.location.reload();
+      }
+    }
+
+    function triggerSoon() {
+      if (!isSyncAllowedNow()) return;
+      if (soonTimer) clearTimeout(soonTimer);
+      soonTimer = setTimeout(() => {
+        soonTimer = null;
+        runSyncCycle();
+      }, 1500);
+    }
+
+    function start() {
+      stop();
+      if (!isSyncAllowedNow()) return;
+      runSyncCycle();
+      pollTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        runSyncCycle();
+      }, 20000);
+
+      if (!listenersAttached && typeof window !== 'undefined') {
+        listenersAttached = true;
+        window.addEventListener('online', () => {
+          backoffMs = 0;
+          nextAllowedAt = 0;
+          runSyncCycle();
+        });
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') runSyncCycle();
+        });
+      }
+    }
+
+    function stop() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (soonTimer) { clearTimeout(soonTimer); soonTimer = null; }
+    }
+
+    return { start, stop, triggerSoon, runSyncCycle };
+  })();
+
   window.WashQBundles.pro = {
     renderOverview,
     switchPeriod,
@@ -627,7 +842,8 @@
     exportCajaReportExcel,
     formatFullCajaWhatsApp,
     exportBackupJSON,
-    importBackupJSON
+    importBackupJSON,
+    syncClient
   };
 
   // Enlaces globales para manejadores inline en index.html

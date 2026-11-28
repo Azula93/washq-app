@@ -59,13 +59,15 @@ Software operativo para autolavados, servitecas y centros de detailing en Colomb
 ## Arquitectura del Repositorio (EGM Blueprint)
 
 ### Local Interface & Invariants
-- **Servidor local (`servidor_local.js`)**: Servidor HTTP Node.js sin dependencias en `0.0.0.0:3050` `[servidor_local.js:server]`. Delega `/api/licenses*` a `./api/licenses` con `wrapResponse` y sirve estáticos desde `BASE_DIR` mapeando `/` a `/index.html`.
-  - *Invariantes:* Cuerpo `POST` limitado a `1 MB` (`413`) `[servidor_local.js:MAX_BODY_BYTES]`; peticiones Master en `/api/licenses*` restringidas a loopback (`127.0.0.1`, `::1`, `::ffff:127.0.0.1`) salvo `WASHQ_ENABLE_LAN_MASTER === 'true'` `[servidor_local.js:isLoopbackRequest]`; bloquea (`403`) Path Traversal (`..`), segmentos con punto (`.git`), `data/`, `api/` y `servidor_local.js` `[servidor_local.js:isBlocked]`.
-  - *Efectos secundarios:* Abre puerto TCP `3050`, lanza el navegador del SO vía `exec` y lee archivos locales vía `fs.readFile` `[servidor_local.js:server.listen]` `[servidor_local.js:exec]`.
-- **Service Worker (`sw.js`)**: Caché de producción `'washq-v5.3.7-kodiquett'` con precarga de 23 activos en `CORE_ASSETS` `[sw.js:CACHE_NAME]` `[sw.js:CORE_ASSETS]`.
-  - *Invariantes:* Bypass total en `localhost`/`127.0.0.1`/`[::1]`/`file:` `[sw.js:isLocalhost]`; nunca intercepta peticiones no-`GET`, `/api/` ni `/master.html` `[sw.js:fetch]`; usa *Network-First* para documentos HTML y *Stale-While-Revalidate* para estáticos; purga cachés obsoletas y llama `clients.claim()` en `activate` `[sw.js:activate]`.
-  - *Efectos secundarios:* Precarga con `Promise.allSettled` + `skipWaiting()` en `install` `[sw.js:install]`, y escribe respuestas HTTP `200` en Cache Storage `[sw.js:fetch]`.
-- **Enrutamiento y caché Vercel (`vercel.json`)**: Reescribe `/((?!api/).*)` → `/index.html`, aplica `Cache-Control: public, max-age=31536000, immutable` en `/assets/(.*)`, `no-cache, no-store, must-revalidate` en HTML/JS/`/sw.js` y `Service-Worker-Allowed: /` en `/sw.js`.
+- **Servidor local (`servidor_local.js`)**: Servidor HTTP Node.js sin dependencias en `0.0.0.0:3050` `[servidor_local.js:server]`. Delega `/api/licenses*`, `/api/bundle` y `/api/sync` a sus handlers en `./api/` con `wrapResponse` y sirve estáticos desde `BASE_DIR` mapeando `/` a `/index.html`.
+  - *Invariantes:* Cuerpo `POST` limitado a `1 MB` (`413`) `[servidor_local.js:MAX_BODY_BYTES]`; peticiones Master en `/api/licenses*` restringidas a loopback salvo `WASHQ_ENABLE_LAN_MASTER === 'true'` (permite `activateDevice` desde LAN); bloquea lectura directa de `/api/_bundles/*` con `404` y de `.git`, `data/`, `api/` y `servidor_local.js` con `403`.
+- **Service Worker (`sw.js`)**: Doble caché offline `CORE_CACHE = 'washq-core-v6.3.0'` (núcleo Básico) y `BUNDLES_CACHE = 'washq-bundles-v1'` (módulos Turbo/Full entregados por `/api/bundle`).
+  - *Invariantes:* Bypass total en `localhost`/`127.0.0.1`/`[::1]`/`file:`; nunca intercepta peticiones no-`GET`, `/api/` ni `/master.html`; al activar nueva versión limpia solo cachés del núcleo preservando `washq-bundles-v1`.
+- **Persistencia & Sincronización (`js/storage-idb.js`, `js/license.js`, `api/bundle.js`, `api/sync.js`)**:
+  - Licencias firmadas offline con ECDSA P-256 (IEEE P1363) y control de cupo de dispositivos (`2 / 3 / 5`) en `washq_devices`.
+  - Persistencia local durable en `IndexedDB` (`washq_db_v1`: `system`, `meta`, `orders`, `expenses`, `sync_queue`) con migración automática desde `localStorage` y borrado lógico (`deleted: true`).
+  - Sincronización en vivo PC + Celular exclusiva de **WashQ Turbo** y **WashQ Full** vía `POST /api/sync` (`push` LWW por `client_updated_at` antes de `pull` paginado por `server_updated_at`).
+- **Enrutamiento y caché Vercel (`vercel.json`)**: Empaqueta `api/_bundles/**` en `api/bundle.js` (`includeFiles`), aplica `Cache-Control: private, no-store` en `/api/bundle` y `/api/sync`, reescribe `/((?!api/).*)` → `/index.html`, y configura `Service-Worker-Allowed: /` en `/sw.js`.
 
 ### Subdirectories & System Boundaries
 - `api`: [./api/README.md](./api/README.md) - API HTTP de licencias, planes, PINs y agrupación `orgId` (Supabase PostgREST sin dependencias + fallback atómico a `data/licenses.json`).

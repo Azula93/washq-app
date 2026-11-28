@@ -96,6 +96,20 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Enrutamiento API para Sincronización en Vivo (Idéntico a Vercel)
+  if (reqPath === '/api/sync' || reqPath.startsWith('/api/sync?')) {
+    const syncHandler = require('./api/sync');
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    req.query = Object.fromEntries(parsedUrl.searchParams.entries());
+    wrapResponse(res);
+    if (req.method === 'POST') {
+      readJsonBody(req, res, () => syncHandler(req, res));
+    } else {
+      syncHandler(req, res);
+    }
+    return;
+  }
+
   // Enrutamiento API para Bundles por Plan (Idéntico a Vercel)
   if (reqPath === '/api/bundle' || reqPath.startsWith('/api/bundle?')) {
     const bundleHandler = require('./api/bundle');

@@ -438,6 +438,11 @@ function enqueueSave(dirtyHint = { type: 'full' }) {
   washqPendingWrites++;
   washqWriteQueue = washqWriteQueue
     .then(() => performIdbWrite(tenantId, hint, payloadSnapshot, syncEnabled, now))
+    .then(() => {
+      if (syncEnabled && typeof window !== 'undefined' && window.WashQBundles && window.WashQBundles.pro && window.WashQBundles.pro.syncClient) {
+        window.WashQBundles.pro.syncClient.triggerSoon();
+      }
+    })
     .catch((err) => {
       console.error('[WashQ IDB] Error en escritura:', err);
       if (err && err.name === 'QuotaExceededError' && typeof showToast === 'function') {
@@ -636,6 +641,58 @@ async function ackSyncOps(opIds) {
     opIds.forEach(id => store.delete(id));
     await idbTxDone(tx);
   } catch (e) {}
+}
+
+async function applyPulledSyncBatch(tenantId, batch) {
+  if (!washqIdbAvailable || !washqIdb || !tenantId || !batch) return { changed: false };
+  const { meta, orders = [], expenses = [], pendingOrderIds, pendingExpenseIds, skipMeta } = batch;
+  const pOrders = pendingOrderIds instanceof Set ? pendingOrderIds : new Set();
+  const pExpenses = pendingExpenseIds instanceof Set ? pendingExpenseIds : new Set();
+  let changed = false;
+
+  const tx = washqIdb.transaction(['meta', 'orders', 'expenses'], 'readwrite');
+  const metaStore = tx.objectStore('meta');
+  const ordersStore = tx.objectStore('orders');
+  const expensesStore = tx.objectStore('expenses');
+
+  if (meta && meta.payload && !skipMeta) {
+    const incomingMeta = {
+      ...meta.payload,
+      tenantId,
+      updatedAt: Date.parse(meta.client_updated_at || '') || Date.now()
+    };
+    metaStore.put(incomingMeta);
+    changed = true;
+  }
+
+  for (let i = 0; i < orders.length; i++) {
+    const row = orders[i];
+    if (!row || !row.id || pOrders.has(row.id)) continue;
+    const rec = normalizeOrderRecord(tenantId, {
+      ...(row.payload || {}),
+      id: row.id,
+      deleted: Boolean(row.deleted),
+      updatedAt: Date.parse(row.client_updated_at || '') || Date.now()
+    });
+    ordersStore.put(rec);
+    changed = true;
+  }
+
+  for (let i = 0; i < expenses.length; i++) {
+    const row = expenses[i];
+    if (!row || !row.id || pExpenses.has(row.id)) continue;
+    const rec = normalizeExpenseRecord(tenantId, {
+      ...(row.payload || {}),
+      id: row.id,
+      deleted: Boolean(row.deleted),
+      updatedAt: Date.parse(row.client_updated_at || '') || Date.now()
+    });
+    expensesStore.put(rec);
+    changed = true;
+  }
+
+  await idbTxDone(tx);
+  return { changed };
 }
 
 async function requestPersistentStorage() {

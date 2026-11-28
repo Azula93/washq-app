@@ -19,6 +19,7 @@ const testPubJwk = publicKey.export({ format: 'jwk' });
 const cryptoMod = require('../api/_crypto.js');
 const licensesHandler = require('../api/licenses.js');
 const bundleHandler = require('../api/bundle.js');
+const syncHandler = require('../api/sync.js');
 
 function b64UrlToUint8(str) {
   const padded = str.replace(/-/g, '+').replace(/_/g, '/');
@@ -273,5 +274,106 @@ test('GET /api/bundle gating: Básico 403, Turbo 200 pro / 403 elite, Full 200 a
     } else if (!hadDataFile && fs.existsSync(dataFile)) {
       fs.unlinkSync(dataFile);
     }
+  }
+});
+
+test('POST /api/sync: Básico 403, Turbo push/pull LWW, soft-delete propagation, and late offline edit visibility', async () => {
+  const dataFile = path.join(process.cwd(), 'data', 'licenses.json');
+  const syncFile = path.join(process.cwd(), 'data', 'sync_store.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const prevDataContent = hadDataFile ? fs.readFileSync(dataFile, 'utf8') : null;
+  const hadSyncFile = fs.existsSync(syncFile);
+  const prevSyncContent = hadSyncFile ? fs.readFileSync(syncFile, 'utf8') : null;
+
+  const suffix = Date.now();
+  const cBasic = 'SBASIC-' + suffix;
+  const cTurbo = 'STURBO-' + suffix;
+
+  try {
+    for (const [code, plan] of [[cBasic, 'express'], [cTurbo, 'pro']]) {
+      let r = makeRes();
+      await licensesHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer test-master-key' },
+        body: { action: 'createTenant', code, name: code, city: 'Cali', plan }
+      }, r);
+      assert.equal(r.out.statusCode, 200);
+    }
+
+    const activate = async (code, deviceId) => {
+      const r = makeRes();
+      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId, deviceLabel: 'SyncTest' } }, r);
+      assert.equal(r.out.statusCode, 200);
+      return r.out.body.signedToken;
+    };
+
+    const tokBasic = await activate(cBasic, 'dev_sb1');
+    const tokTurbo1 = await activate(cTurbo, 'dev_st1');
+    const tokTurbo2 = await activate(cTurbo, 'dev_st2');
+
+    // 1. Básico -> 403 PLAN_INSUFFICIENT
+    let r = makeRes();
+    await syncHandler({ method: 'POST', headers: { 'x-washq-license': tokBasic }, body: { action: 'pull', since: '' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'PLAN_INSUFFICIENT');
+
+    // 2. Turbo dispositivo 1 empuja una orden y un gasto
+    const t1 = Date.now() - 10000;
+    r = makeRes();
+    await syncHandler({
+      method: 'POST',
+      headers: { 'x-washq-license': tokTurbo1 },
+      body: {
+        action: 'push',
+        ops: [
+          { opId: 1, entityType: 'order', entityId: 'ord_s1', payload: { id: 'ord_s1', plate: 'ABC-123', price: 25000, status: 'espera' }, deleted: false, clientUpdatedAt: t1 },
+          { opId: 2, entityType: 'expense', entityId: 'exp_s1', payload: { id: 'exp_s1', desc: 'Shampoo', amount: 15000 }, deleted: false, clientUpdatedAt: t1 }
+        ]
+      }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.deepEqual(r.out.body.ackIds, [1, 2]);
+
+    // 3. Turbo dispositivo 2 hace pull inicial -> recibe orden y gasto
+    r = makeRes();
+    await syncHandler({ method: 'POST', headers: { 'x-washq-license': tokTurbo2 }, body: { action: 'pull', since: '', limit: 500 } }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.orders.length, 1);
+    assert.equal(r.out.body.orders[0].payload.plate, 'ABC-123');
+    assert.equal(r.out.body.expenses.length, 1);
+    const cursor1 = r.out.body.nextCursor;
+    assert.ok(cursor1);
+
+    // 4. LWW: push antiguo (t1 - 5000) NO sobrescribe; push nuevo (t1 + 5000) con deleted=true SÍ sobrescribe
+    r = makeRes();
+    await syncHandler({
+      method: 'POST',
+      headers: { 'x-washq-license': tokTurbo1 },
+      body: {
+        action: 'push',
+        ops: [
+          { opId: 3, entityType: 'order', entityId: 'ord_s1', payload: { id: 'ord_s1', plate: 'OLD-999', price: 1000 }, deleted: false, clientUpdatedAt: t1 - 5000 },
+          { opId: 4, entityType: 'order', entityId: 'ord_s1', payload: { id: 'ord_s1', plate: 'ABC-123', price: 25000 }, deleted: true, clientUpdatedAt: t1 + 5000 },
+          // Edición offline tardía (clientUpdatedAt más viejo que cursor1, pero llega ahora -> debe aparecer en pull por server_updated_at)
+          { opId: 5, entityType: 'order', entityId: 'ord_offline_late', payload: { id: 'ord_offline_late', plate: 'OFF-777', price: 18000 }, deleted: false, clientUpdatedAt: t1 - 60000 }
+        ]
+      }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.deepEqual(r.out.body.ackIds, [3, 4, 5]);
+
+    // 5. Pull desde cursor1 debe ver el borrado lógico de ord_s1 y la orden offline tardía ord_offline_late
+    r = makeRes();
+    await syncHandler({ method: 'POST', headers: { 'x-washq-license': tokTurbo2 }, body: { action: 'pull', since: cursor1, limit: 500 } }, r);
+    assert.equal(r.out.statusCode, 200);
+    const byId = Object.fromEntries(r.out.body.orders.map(o => [o.id, o]));
+    assert.equal(byId.ord_s1.deleted, true, 'Soft-delete debe propagarse al segundo dispositivo');
+    assert.equal(byId.ord_s1.payload.plate, 'ABC-123', 'Push obsoleto no debe sobrescribir por LWW');
+    assert.ok(byId.ord_offline_late, 'Edición offline tardía debe aparecer gracias a server_updated_at');
+  } finally {
+    if (hadDataFile && prevDataContent !== null) fs.writeFileSync(dataFile, prevDataContent, 'utf8');
+    else if (!hadDataFile && fs.existsSync(dataFile)) fs.unlinkSync(dataFile);
+    if (hadSyncFile && prevSyncContent !== null) fs.writeFileSync(syncFile, prevSyncContent, 'utf8');
+    else if (!hadSyncFile && fs.existsSync(syncFile)) fs.unlinkSync(syncFile);
   }
 });

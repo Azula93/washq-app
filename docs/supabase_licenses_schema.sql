@@ -56,6 +56,50 @@ alter table public.washq_devices enable row level security;
 grant all on table public.washq_licenses to service_role, postgres;
 grant all on table public.washq_devices to service_role, postgres;
 
+-- ============================================================================
+-- Fase 4: Sincronización en Vivo Offline-First (Exclusivo Turbo y Full)
+-- ============================================================================
+create table if not exists public.washq_sync_meta (
+  tenant_code text primary key references public.washq_licenses(code) on delete cascade,
+  payload jsonb not null default '{}'::jsonb,
+  client_updated_at timestamptz not null default now(),
+  server_updated_at timestamptz not null default now()
+);
+
+create table if not exists public.washq_sync_orders (
+  tenant_code text not null references public.washq_licenses(code) on delete cascade,
+  id text not null,
+  payload jsonb not null default '{}'::jsonb,
+  deleted boolean not null default false,
+  client_updated_at timestamptz not null default now(),
+  server_updated_at timestamptz not null default now(),
+  primary key (tenant_code, id)
+);
+
+create index if not exists idx_washq_sync_orders_cursor
+  on public.washq_sync_orders (tenant_code, server_updated_at);
+
+create table if not exists public.washq_sync_expenses (
+  tenant_code text not null references public.washq_licenses(code) on delete cascade,
+  id text not null,
+  payload jsonb not null default '{}'::jsonb,
+  deleted boolean not null default false,
+  client_updated_at timestamptz not null default now(),
+  server_updated_at timestamptz not null default now(),
+  primary key (tenant_code, id)
+);
+
+create index if not exists idx_washq_sync_expenses_cursor
+  on public.washq_sync_expenses (tenant_code, server_updated_at);
+
+alter table public.washq_sync_meta enable row level security;
+alter table public.washq_sync_orders enable row level security;
+alter table public.washq_sync_expenses enable row level security;
+
+grant all on table public.washq_sync_meta to service_role, postgres;
+grant all on table public.washq_sync_orders to service_role, postgres;
+grant all on table public.washq_sync_expenses to service_role, postgres;
+
 -- Semilla inicial de ejemplo (CALI-01)
 insert into public.washq_licenses (code, name, city, owner_phone, plan, status, created_at, history)
 values (

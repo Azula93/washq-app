@@ -198,6 +198,9 @@
           if (window.WashQBundles && window.WashQBundles.elite && typeof window.WashQBundles.elite.startInactivityWatchdog === 'function') {
             window.WashQBundles.elite.startInactivityWatchdog();
           }
+          if (window.WashQBundles && window.WashQBundles.pro && window.WashQBundles.pro.syncClient) {
+            window.WashQBundles.pro.syncClient.start();
+          }
 
           syncSiblingOrgTenants(code);
 
@@ -981,6 +984,9 @@
         showToast('No puedes cambiar directamente a una sede de otro negocio independiente.', 'error');
         return;
       }
+      if (window.WashQBundles && window.WashQBundles.pro && window.WashQBundles.pro.syncClient) {
+        window.WashQBundles.pro.syncClient.stop();
+      }
       clearActiveSession();
       const authScreen = document.getElementById('authScreen');
       const appShell = document.getElementById('appShell');
@@ -1007,6 +1013,9 @@
       if (inactivityWatchdogInterval) {
         clearInterval(inactivityWatchdogInterval);
         inactivityWatchdogInterval = null;
+      }
+      if (window.WashQBundles && window.WashQBundles.pro && window.WashQBundles.pro.syncClient) {
+        window.WashQBundles.pro.syncClient.stop();
       }
       isScreenLocked = false;
       clearActiveSession();
