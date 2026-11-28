@@ -1261,11 +1261,11 @@
       </div>
 
       <div style="margin-top: 14px;">
-        <label class="form-label" style="font-size: 0.78rem; font-weight: 700; margin-bottom: 6px;">PIN de Desbloqueo</label>
-        <input type="password" id="lockPinInput" class="form-input" maxlength="4" placeholder="••••" style="text-align: center; font-size: 1.5rem; letter-spacing: 0.3em; width: 100%; max-width: 210px; margin: 0 auto;" onkeydown="if(event.key==='Enter') submitUnlockPin()">
+        <label class="form-label" style="font-size: 0.78rem; font-weight: 700; margin-bottom: 6px; display: block; text-align: center;">PIN de Desbloqueo</label>
+        <input type="password" id="lockPinInput" class="form-input" maxlength="4" placeholder="••••" style="text-align: center; font-size: 1.5rem; letter-spacing: 0.3em; width: 100%; max-width: 240px; margin: 0 auto;" onkeydown="if(event.key==='Enter') submitUnlockPin()">
         <p id="lockPinError" style="color: var(--status-danger); font-size: 0.78rem; display: none; margin-top: 6px; text-align: center;">PIN incorrecto. Intenta nuevamente.</p>
         
-        <div class="pin-keypad" style="max-width: 220px; margin: 12px auto 0;">
+        <div class="pin-keypad" style="max-width: 240px; margin: 12px auto 0;">
           <button type="button" class="pin-key" onclick="pressLockPinKey('1')">1</button>
           <button type="button" class="pin-key" onclick="pressLockPinKey('2')">2</button>
           <button type="button" class="pin-key" onclick="pressLockPinKey('3')">3</button>
@@ -1280,7 +1280,7 @@
           <button type="button" class="pin-key action" onclick="backspaceLockPinKey()">&larr;</button>
         </div>
 
-        <button type="button" class="modal-btn-primary" style="margin-top: 14px; width: 100%; max-width: 220px;" onclick="submitUnlockPin()">Desbloquear</button>
+        <button type="button" class="modal-btn-primary" style="margin-top: 14px; width: 100%; max-width: 240px;" onclick="submitUnlockPin()">Desbloquear</button>
         
         <div style="margin-top: 14px;">
           <button type="button" class="btn-card-action" style="font-size: 0.78rem; color: var(--text-muted);" onclick="unlockAndSwitchSession()">Cambiar de usuario o sede &rarr;</button>

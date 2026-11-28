@@ -2371,3 +2371,42 @@
       color: var(--text-title);
       margin-bottom: 12px;
     }
+    .pin-keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      width: 100%;
+    }
+    .pin-key {
+      height: 46px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-title);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+    }
+    .pin-key:hover {
+      background: #EEF2F6;
+      border-color: #CBD5E1;
+    }
+    .pin-key:active {
+      transform: scale(0.95);
+      background: #E2E8F0;
+    }
+    .pin-key.action {
+      color: var(--text-muted);
+      font-size: 0.98rem;
+      background: #F8FAFC;
+    }
+    .pin-key.action:hover {
+      color: var(--text-title);
+    }

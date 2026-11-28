@@ -205,7 +205,7 @@
       }
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js?v=5.3.6')
+        navigator.serviceWorker.register('./sw.js?v=5.3.7')
           .then((reg) => {
             console.log('[WashQ PWA] Service Worker registrado en alcance:', reg.scope);
             reg.update();
