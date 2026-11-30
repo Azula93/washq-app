@@ -227,7 +227,7 @@ function executeBundleCode(tier, jsText) {
 }
 
 async function fetchAndCacheTierBundle(tier, token) {
-  const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.2.0';
+  const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0';
   const cacheKeyUrl = `/__washq_bundle/${tier}?v=${encodeURIComponent(version)}`;
 
   // 1. Intentar leer desde washq-bundles-v1 (arranque instantáneo offline)

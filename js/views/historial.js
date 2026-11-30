@@ -85,14 +85,6 @@
       renderHistory(searchInput ? searchInput.value : '');
     }
 
-    function resolvePaymentMethodName(rawPm) {
-      if (!rawPm) return 'Pendiente';
-      const found = (appState.paymentMethods || []).find(pm =>
-        pm.id === rawPm || pm.name === rawPm || pm.id.replace('pm_', '') === String(rawPm).toLowerCase()
-      );
-      return found ? found.name : String(rawPm);
-    }
-
     function exportHistoryExcel() {
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowExcelExport: false };
       if (plan.allowExcelExport === false) {

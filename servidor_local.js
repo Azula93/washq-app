@@ -1,5 +1,5 @@
 /**
- * Servidor Local Ultraliviano para LavaFácil Cali
+ * Servidor Local Ultraliviano para WashQ / KodiQuett
  * Cero Dependencias (Usa solo los módulos nativos de Node.js)
  * Permite usar el sistema en el PC y conectarse desde cualquier celular en el patio vía Wi-Fi.
  */
@@ -10,7 +10,30 @@ const path = require('path');
 const os = require('os');
 const { exec } = require('child_process');
 
-const PORT = 3050;
+// Cargador mínimo de .env local (respeta precedencia de process.env existente)
+(function loadLocalEnv() {
+  try {
+    const envPath = path.resolve(__dirname, '.env');
+    if (!fs.existsSync(envPath)) return;
+    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith('#')) continue;
+      const eqIdx = line.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = line.slice(0, eqIdx).trim();
+      let val = line.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch (e) {}
+})();
+
+const PORT = process.env.PORT !== undefined ? Number(process.env.PORT) : 3050;
 const BASE_DIR = path.resolve(__dirname);
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB límite anti-DoS
 
@@ -200,22 +223,30 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  const localIP = getLocalIP();
-  console.log('\n============================================================');
-  console.log('            🚗 WASHQ - CONTROL DE AUTOLAVADO 🚗             ');
-  console.log('        (100% Offline Soberano • Sin Servidores ni Hosting)   ');
-  console.log('============================================================');
-  console.log(`\n💻 1. PARA USAR EN ESTE COMPUTADOR:`);
-  console.log(`   -> Abre en tu navegador: http://localhost:${PORT}`);
-  console.log(`\n📱 2. PARA USAR EN TU CELULAR EN EL PATIO:`);
-  console.log(`   -> Conecta el celular al mismo Wi-Fi del negocio y abre:`);
-  console.log(`   -> http://${localIP}:${PORT}`);
-  console.log(`   -> (En Chrome/Safari del celular, toca "Instalar aplicación"`);
-  console.log(`      o "Añadir a la pantalla de inicio" para tenerla como App)\n`);
-  console.log('Presiona Ctrl + C en esta ventana para detener el servidor.\n');
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => {
+    const boundPort = (server.address() && server.address().port) || PORT;
+    const localIP = getLocalIP();
+    console.log('\n============================================================');
+    console.log('            🚗 WASHQ - CONTROL DE AUTOLAVADO 🚗             ');
+    console.log('        (100% Offline Soberano • Sin Servidores ni Hosting)   ');
+    console.log('============================================================');
+    if (!process.env.LICENSE_SIGNING_PRIVATE_KEY && !process.env.license_signing_private_key) {
+      console.warn('\n⚠️  AVISO: Falta LICENSE_SIGNING_PRIVATE_KEY en .env.');
+      console.warn('   Las firmas locales no coincidirán con la clave pública del navegador hasta configurarla en .env.\n');
+    }
+    console.log(`\n💻 1. PARA USAR EN ESTE COMPUTADOR:`);
+    console.log(`   -> Abre en tu navegador: http://localhost:${boundPort}`);
+    console.log(`\n📱 2. PARA USAR EN TU CELULAR EN EL PATIO:`);
+    console.log(`   -> Conecta el celular al mismo Wi-Fi del negocio y abre:`);
+    console.log(`   -> http://${localIP}:${boundPort}\n`);
+    console.log('Presiona Ctrl + C en esta ventana para detener el servidor.\n');
 
-  // Abrir automáticamente el navegador en PC
-  const openCmd = process.platform === 'win32' ? `start http://localhost:${PORT}` : `xdg-open http://localhost:${PORT}`;
-  exec(openCmd);
-});
+    if (process.env.WASHQ_NO_OPEN !== '1' && PORT !== 0) {
+      const openCmd = process.platform === 'win32' ? `start http://localhost:${boundPort}` : `xdg-open http://localhost:${boundPort}`;
+      exec(openCmd);
+    }
+  });
+}
+
+module.exports = { server };

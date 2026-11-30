@@ -101,6 +101,13 @@
 
     function switchView(viewId) {
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowOverview: true };
+      const role = appState.currentRole;
+      const isOperario = role === 'operario' || role === 'lavador';
+      if (isOperario && (viewId === 'caja' || viewId === 'config' || viewId === 'overview')) {
+        viewId = 'patio';
+      } else if (role === 'cajero' && viewId === 'config') {
+        viewId = 'patio';
+      }
       if (viewId === 'overview' && plan.allowOverview === false) {
         viewId = 'patio';
       }
@@ -117,7 +124,6 @@
       if (targetNav) targetNav.classList.add('active');
       if (targetMobNav) targetMobNav.classList.add('active');
 
-      const isOperario = appState.currentRole === 'operario' || appState.currentRole === 'lavador';
       const headings = {
         'overview': 'Resumen General',
         'patio': 'Zona de Lavado',
@@ -149,7 +155,8 @@
         if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.renderOverview === 'function') {
           window.WashQBundles.pro.renderOverview();
         } else {
-          renderKanban();
+          switchView('patio');
+          return;
         }
       } else if (activeViewId === 'patio') {
         renderKanban();
@@ -169,7 +176,8 @@
         if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.renderOverview === 'function') {
           window.WashQBundles.pro.renderOverview();
         } else {
-          renderKanban();
+          switchView('patio');
+          return;
         }
       }
     }
@@ -226,13 +234,13 @@
           });
         }
         if ('caches' in window) {
-          caches.keys().then(keys => keys.forEach(k => caches.delete(k)));
+          caches.keys().then(keys => keys.filter(k => k !== 'washq-bundles-v1').forEach(k => caches.delete(k)));
         }
         return;
       }
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js?v=6.3.1')
+        navigator.serviceWorker.register('./sw.js?v=6.4.0')
           .then((reg) => {
             console.log('[WashQ PWA] Service Worker registrado en alcance:', reg.scope);
             reg.update();
@@ -259,9 +267,9 @@
     }
 
     function updatePwaSyncStatus() {
-      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v5.3.6';
+      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0';
       const buildDate = typeof WASHQ_BUILD_DATE !== 'undefined' ? WASHQ_BUILD_DATE : '';
-      const cacheId = typeof WASHQ_CACHE_ID !== 'undefined' ? WASHQ_CACHE_ID : 'washq-v5.3.6-kodiquett';
+      const cacheId = typeof WASHQ_CACHE_ID !== 'undefined' ? WASHQ_CACHE_ID : 'washq-core-v6.4.0';
 
       const badgeVer = document.getElementById('badgeAppVersion');
       const lblCurVer = document.getElementById('lblCurrentAppVersion');
@@ -312,7 +320,7 @@
     }
 
     async function forcePwaCacheRefresh() {
-      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.2.0';
+      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0';
       const confirmed = typeof showConfirmDialog === 'function'
         ? await showConfirmDialog({
             title: '¿Forzar actualización de WashQ?',

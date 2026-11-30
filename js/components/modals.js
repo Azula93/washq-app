@@ -76,17 +76,22 @@
 
     async function confirmSwitchToOperario() {
       const select = document.getElementById('roleWasherSelect');
-      const washerId = select ? select.value : (appState.washers[0] ? appState.washers[0].id : null);
-      const washer = appState.washers.find(w => w.id === washerId);
-      if (!washer) return;
+      const washerId = select ? select.value : null;
+      const washer = (appState.washers || []).find(w => w.id === washerId);
+      if (!washer) {
+        if (typeof showToast === 'function') showToast('Por favor selecciona un operario válido.', 'warning');
+        return;
+      }
 
       const pinIn = document.getElementById('roleOperarioPinInput');
       const enteredPin = pinIn ? pinIn.value.trim() : '';
-      const expectedPin = washer.pin || '1111';
+      const valid = typeof validateWasherPin === 'function' && activeTenant
+        ? await validateWasherPin(activeTenant.code, washer, enteredPin)
+        : (enteredPin === (washer.pin || '1111'));
 
-      if (enteredPin === expectedPin) {
+      if (valid) {
         closeModal('modalRolePin');
-        setRole('operario', washer.id, washer.name);
+        await setRole('operario', washer.id, washer.name);
       } else {
         const err = document.getElementById('roleOperarioPinError');
         if (err) {
@@ -112,20 +117,20 @@
 
       if (valid) {
         closeModal('modalRolePin');
-        setRole(roleId);
+        await setRole(roleId);
       } else {
         const err = document.getElementById('pinErrorMsg');
         if (err) err.style.display = 'block';
       }
     }
 
-    function setRole(roleId, washerId, washerName) {
+    async function setRole(roleId, washerId, washerName) {
       appState.currentRole = roleId;
       const isOperario = roleId === 'operario' || roleId === 'lavador';
 
       if (isOperario) {
-        appState.currentWasherId = washerId || (appState.washers[0] ? appState.washers[0].id : null);
-        const wObj = appState.washers.find(w => w.id === appState.currentWasherId);
+        appState.currentWasherId = washerId || null;
+        const wObj = (appState.washers || []).find(w => w.id === appState.currentWasherId);
         appState.currentWasherName = washerName || (wObj ? wObj.name : 'Operario');
       } else {
         appState.currentWasherId = null;
@@ -147,17 +152,21 @@
         if (nameEl) nameEl.textContent = appState.currentWasherName || 'Operario';
       }
 
-      applyRoleInterfaceRestrictions(roleId);
-      if (localStorage.getItem('washq_active_session') && activeTenant) {
-        localStorage.setItem('washq_active_session', JSON.stringify({
-          tenantId: activeTenant.id,
-          role: roleId,
-          washerId: appState.currentWasherId,
-          washerName: appState.currentWasherName
-        }));
+      if (activeTenant) {
+        const hadIdbSession = typeof idbGetSystem === 'function' ? Boolean(await idbGetSystem('active_session')) : false;
+        const hadLsSession = Boolean(localStorage.getItem('washq_active_session'));
+        if ((hadIdbSession || hadLsSession) && typeof persistActiveSession === 'function') {
+          await persistActiveSession({
+            tenantId: activeTenant.id,
+            role: roleId,
+            washerId: appState.currentWasherId,
+            washerName: appState.currentWasherName
+          }, activeTenant.code);
+        }
       }
+
+      applyRoleInterfaceRestrictions(roleId);
       renderAllViews();
-      saveToStorage();
     }
 
     function applyRoleInterfaceRestrictions(roleId) {
@@ -252,7 +261,7 @@
         if (runwayWidget) runwayWidget.style.display = 'block';
         if (restrictedBanner) restrictedBanner.style.display = 'none';
 
-        if (btnAddNewWasher) btnAddNewWasher.style.display = 'inline-flex';
+        if (btnAddNewWasher) btnAddNewWasher.style.display = plan.allowWasherEdit === false ? 'none' : 'inline-flex';
         if (btnHeaderQuickNew) btnHeaderQuickNew.style.display = 'inline-flex';
 
         if (navLabelComisiones) navLabelComisiones.textContent = 'Liquidación de Operarios';

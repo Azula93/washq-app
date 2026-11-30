@@ -1,8 +1,9 @@
 /**
  * WashQ / KodiQuett — Sincronización en Vivo Offline-First (Exclusivo Turbo y Full)
  * POST /api/sync (Header: X-WashQ-License)
- * - action: 'push' -> Upsert LWW basado en client_updated_at, sellando server_updated_at = NOW()
- * - action: 'pull' -> Delta paginado por server_updated_at > since (máx 500 filas por lote)
+ * - action: 'push' -> Upsert batch LWW (deduplicado por entidad/id, chunks <= 50, server_updated_at escalonado)
+ * - action: 'pull' -> Delta paginado con cursor determinista compuesto "ts|id" (ORDER BY server_updated_at ASC, id ASC)
+ *                     y modo metaOnly: true para hidratar operarios en Paso 1 sin guardar cursor.
  */
 
 const fs = require('fs');
@@ -39,6 +40,29 @@ function toEpochMs(val) {
   if (typeof val === 'number' && Number.isFinite(val)) return val;
   const ms = Date.parse(val || '');
   return Number.isFinite(ms) ? ms : 0;
+}
+
+function parseCursor(since) {
+  const raw = typeof since === 'string' ? since.trim() : '';
+  if (!raw) return { ts: '', tsMs: -1, id: '' };
+  const sep = raw.indexOf('|');
+  if (sep !== -1) {
+    const ts = raw.slice(0, sep).trim();
+    const id = raw.slice(sep + 1).trim();
+    return { ts, tsMs: toEpochMs(ts), id };
+  }
+  return { ts: raw, tsMs: toEpochMs(raw), id: '' };
+}
+
+function formatCursor(ts, id) {
+  if (!ts) return '';
+  return id ? `${ts}|${id}` : ts;
+}
+
+function compareKeyset(aTs, aId, bTs, bId) {
+  const diff = toEpochMs(aTs) - toEpochMs(bTs);
+  if (diff !== 0) return diff;
+  return String(aId || '').localeCompare(String(bId || ''));
 }
 
 function loadLocalSyncStore() {
@@ -92,7 +116,6 @@ async function verifySyncEligibility(payload) {
     return { ok: true, cfg };
   }
 
-  // Fallback local
   try {
     if (fs.existsSync(LOCAL_LICENSES_FILE)) {
       const db = JSON.parse(fs.readFileSync(LOCAL_LICENSES_FILE, 'utf8'));
@@ -116,13 +139,17 @@ async function verifySyncEligibility(payload) {
   return { ok: true, cfg: null };
 }
 
-async function handlePushSupabase(cfg, tenantCode, ops) {
+function deduplicatePushOps(ops, tenantCode) {
   const ackIds = [];
-  const serverNowIso = new Date().toISOString();
+  let latestMeta = null;
+  const orderMap = new Map();
+  const expenseMap = new Map();
 
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i];
     if (!op || !op.entityType) continue;
+    if (op.opId !== undefined) ackIds.push(op.opId);
+
     const entityType = String(op.entityType);
     const entityId = String(op.entityId || tenantCode);
     const incomingIso = toIsoTs(op.clientUpdatedAt);
@@ -130,204 +157,268 @@ async function handlePushSupabase(cfg, tenantCode, ops) {
     const isDeleted = Boolean(op.deleted);
     const payload = (op.payload && typeof op.payload === 'object') ? op.payload : {};
 
+    const entry = { entityId, incomingIso, incomingMs, isDeleted, payload };
     if (entityType === 'meta') {
-      const existingRows = await supabaseFetch(
-        cfg,
-        'washq_sync_meta',
-        `?tenant_code=eq.${encodeURIComponent(tenantCode)}&select=client_updated_at&limit=1`
-      );
-      const existing = Array.isArray(existingRows) && existingRows.length > 0 ? existingRows[0] : null;
-      if (!existing || incomingMs >= toEpochMs(existing.client_updated_at)) {
-        await supabaseFetch(cfg, 'washq_sync_meta', '?on_conflict=tenant_code', {
-          method: 'POST',
-          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-          body: {
-            tenant_code: tenantCode,
-            payload,
-            client_updated_at: incomingIso,
-            server_updated_at: new Date().toISOString()
-          }
-        });
-      }
-      if (op.opId !== undefined) ackIds.push(op.opId);
-    } else if (entityType === 'order' || entityType === 'expense') {
-      const table = entityType === 'order' ? 'washq_sync_orders' : 'washq_sync_expenses';
-      const existingRows = await supabaseFetch(
-        cfg,
-        table,
-        `?tenant_code=eq.${encodeURIComponent(tenantCode)}&id=eq.${encodeURIComponent(entityId)}&select=client_updated_at&limit=1`
-      );
-      const existing = Array.isArray(existingRows) && existingRows.length > 0 ? existingRows[0] : null;
-      if (!existing || incomingMs >= toEpochMs(existing.client_updated_at)) {
-        await supabaseFetch(cfg, table, '?on_conflict=tenant_code,id', {
-          method: 'POST',
-          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-          body: {
-            tenant_code: tenantCode,
-            id: entityId,
-            payload: { ...payload, deleted: isDeleted },
-            deleted: isDeleted,
-            client_updated_at: incomingIso,
-            server_updated_at: new Date().toISOString()
-          }
-        });
-      }
-      if (op.opId !== undefined) ackIds.push(op.opId);
+      if (!latestMeta || incomingMs >= latestMeta.incomingMs) latestMeta = entry;
+    } else if (entityType === 'order') {
+      const prev = orderMap.get(entityId);
+      if (!prev || incomingMs >= prev.incomingMs) orderMap.set(entityId, entry);
+    } else if (entityType === 'expense') {
+      const prev = expenseMap.get(entityId);
+      if (!prev || incomingMs >= prev.incomingMs) expenseMap.set(entityId, entry);
     }
   }
 
-  return { ok: true, serverTime: serverNowIso, ackIds };
+  return { ackIds, latestMeta, orders: Array.from(orderMap.values()), expenses: Array.from(expenseMap.values()) };
+}
+
+async function batchUpsertSupabaseEntity(cfg, table, tenantCode, entries, baseNowMs) {
+  if (entries.length === 0) return;
+
+  // Consultar client_updated_at existentes en chunks de máximo 50 IDs (evita HTTP 414)
+  const existingMap = new Map();
+  for (let i = 0; i < entries.length; i += 50) {
+    const chunk = entries.slice(i, i + 50);
+    const idList = chunk.map(e => `"${String(e.entityId).replace(/"/g, '\\"')}"`).join(',');
+    const rows = await supabaseFetch(
+      cfg,
+      table,
+      `?tenant_code=eq.${encodeURIComponent(tenantCode)}&id=in.(${encodeURIComponent(idList)})&select=id,client_updated_at`
+    );
+    (Array.isArray(rows) ? rows : []).forEach(r => {
+      if (r && r.id) existingMap.set(String(r.id), toEpochMs(r.client_updated_at));
+    });
+  }
+
+  const winners = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const existingMs = existingMap.has(e.entityId) ? existingMap.get(e.entityId) : -1;
+    if (existingMs === -1 || e.incomingMs >= existingMs) {
+      winners.push({
+        tenant_code: tenantCode,
+        id: e.entityId,
+        payload: { ...e.payload, deleted: e.isDeleted },
+        deleted: e.isDeleted,
+        client_updated_at: e.incomingIso,
+        server_updated_at: new Date(baseNowMs + winners.length).toISOString()
+      });
+    }
+  }
+
+  if (winners.length > 0) {
+    await supabaseFetch(cfg, table, '?on_conflict=tenant_code,id', {
+      method: 'POST',
+      headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      body: winners
+    });
+  }
+}
+
+async function handlePushSupabase(cfg, tenantCode, ops) {
+  const { ackIds, latestMeta, orders, expenses } = deduplicatePushOps(ops, tenantCode);
+  const baseNow = Date.now();
+
+  if (latestMeta) {
+    const existingRows = await supabaseFetch(
+      cfg,
+      'washq_sync_meta',
+      `?tenant_code=eq.${encodeURIComponent(tenantCode)}&select=client_updated_at&limit=1`
+    );
+    const existing = Array.isArray(existingRows) && existingRows.length > 0 ? existingRows[0] : null;
+    if (!existing || latestMeta.incomingMs >= toEpochMs(existing.client_updated_at)) {
+      await supabaseFetch(cfg, 'washq_sync_meta', '?on_conflict=tenant_code', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: {
+          tenant_code: tenantCode,
+          payload: latestMeta.payload,
+          client_updated_at: latestMeta.incomingIso,
+          server_updated_at: new Date(baseNow).toISOString()
+        }
+      });
+    }
+  }
+
+  await batchUpsertSupabaseEntity(cfg, 'washq_sync_orders', tenantCode, orders, baseNow + 1);
+  await batchUpsertSupabaseEntity(cfg, 'washq_sync_expenses', tenantCode, expenses, baseNow + 1 + orders.length);
+
+  return { ok: true, serverTime: new Date().toISOString(), ackIds };
 }
 
 function handlePushLocal(tenantCode, ops) {
   const store = loadLocalSyncStore();
   if (!store.orders[tenantCode]) store.orders[tenantCode] = {};
   if (!store.expenses[tenantCode]) store.expenses[tenantCode] = {};
-  const ackIds = [];
-  let lastServerIso = new Date().toISOString();
+  const { ackIds, latestMeta, orders, expenses } = deduplicatePushOps(ops, tenantCode);
+  const baseNow = Date.now();
+  let seq = 0;
 
-  for (let i = 0; i < ops.length; i++) {
-    const op = ops[i];
-    if (!op || !op.entityType) continue;
-    const entityType = String(op.entityType);
-    const entityId = String(op.entityId || tenantCode);
-    const incomingIso = toIsoTs(op.clientUpdatedAt);
-    const incomingMs = toEpochMs(incomingIso);
-    const isDeleted = Boolean(op.deleted);
-    const payload = (op.payload && typeof op.payload === 'object') ? op.payload : {};
-    const serverIso = new Date(Date.now() + i).toISOString();
-    lastServerIso = serverIso;
-
-    if (entityType === 'meta') {
-      const existing = store.meta[tenantCode];
-      if (!existing || incomingMs >= toEpochMs(existing.client_updated_at)) {
-        store.meta[tenantCode] = {
-          tenant_code: tenantCode,
-          payload,
-          client_updated_at: incomingIso,
-          server_updated_at: serverIso
-        };
-      }
-      if (op.opId !== undefined) ackIds.push(op.opId);
-    } else if (entityType === 'order') {
-      const existing = store.orders[tenantCode][entityId];
-      if (!existing || incomingMs >= toEpochMs(existing.client_updated_at)) {
-        store.orders[tenantCode][entityId] = {
-          tenant_code: tenantCode,
-          id: entityId,
-          payload: { ...payload, deleted: isDeleted },
-          deleted: isDeleted,
-          client_updated_at: incomingIso,
-          server_updated_at: serverIso
-        };
-      }
-      if (op.opId !== undefined) ackIds.push(op.opId);
-    } else if (entityType === 'expense') {
-      const existing = store.expenses[tenantCode][entityId];
-      if (!existing || incomingMs >= toEpochMs(existing.client_updated_at)) {
-        store.expenses[tenantCode][entityId] = {
-          tenant_code: tenantCode,
-          id: entityId,
-          payload: { ...payload, deleted: isDeleted },
-          deleted: isDeleted,
-          client_updated_at: incomingIso,
-          server_updated_at: serverIso
-        };
-      }
-      if (op.opId !== undefined) ackIds.push(op.opId);
+  if (latestMeta) {
+    const existing = store.meta[tenantCode];
+    if (!existing || latestMeta.incomingMs >= toEpochMs(existing.client_updated_at)) {
+      store.meta[tenantCode] = {
+        tenant_code: tenantCode,
+        payload: latestMeta.payload,
+        client_updated_at: latestMeta.incomingIso,
+        server_updated_at: new Date(baseNow + (seq++)).toISOString()
+      };
     }
   }
 
+  orders.forEach(e => {
+    const existing = store.orders[tenantCode][e.entityId];
+    if (!existing || e.incomingMs >= toEpochMs(existing.client_updated_at)) {
+      store.orders[tenantCode][e.entityId] = {
+        tenant_code: tenantCode,
+        id: e.entityId,
+        payload: { ...e.payload, deleted: e.isDeleted },
+        deleted: e.isDeleted,
+        client_updated_at: e.incomingIso,
+        server_updated_at: new Date(baseNow + (seq++)).toISOString()
+      };
+    }
+  });
+
+  expenses.forEach(e => {
+    const existing = store.expenses[tenantCode][e.entityId];
+    if (!existing || e.incomingMs >= toEpochMs(existing.client_updated_at)) {
+      store.expenses[tenantCode][e.entityId] = {
+        tenant_code: tenantCode,
+        id: e.entityId,
+        payload: { ...e.payload, deleted: e.isDeleted },
+        deleted: e.isDeleted,
+        client_updated_at: e.incomingIso,
+        server_updated_at: new Date(baseNow + (seq++)).toISOString()
+      };
+    }
+  });
+
   saveLocalSyncStore(store);
-  return { ok: true, serverTime: lastServerIso, ackIds };
+  return { ok: true, serverTime: new Date(baseNow + seq).toISOString(), ackIds };
 }
 
-async function handlePullSupabase(cfg, tenantCode, since, limit) {
-  const sinceFilter = since ? `&server_updated_at=gt.${encodeURIComponent(since)}` : '';
+function computeNextCursor(since, meta, orders, expenses, ordersTruncated, expensesTruncated, serverTime) {
+  const truncatedBounds = [];
+  if (ordersTruncated && orders.length > 0) {
+    const last = orders[orders.length - 1];
+    truncatedBounds.push({ ts: last.server_updated_at, id: last.id });
+  }
+  if (expensesTruncated && expenses.length > 0) {
+    const last = expenses[expenses.length - 1];
+    truncatedBounds.push({ ts: last.server_updated_at, id: last.id });
+  }
+  if (truncatedBounds.length > 0) {
+    truncatedBounds.sort((a, b) => compareKeyset(a.ts, a.id, b.ts, b.id));
+    return formatCursor(truncatedBounds[0].ts, truncatedBounds[0].id);
+  }
+
+  let maxTs = '';
+  let maxId = '';
+  const bump = (ts, id) => {
+    if (!ts) return;
+    if (!maxTs || compareKeyset(ts, id, maxTs, maxId) > 0) {
+      maxTs = ts;
+      maxId = id || '';
+    }
+  };
+  if (meta) bump(meta.server_updated_at, '');
+  orders.forEach(r => bump(r.server_updated_at, r.id));
+  expenses.forEach(r => bump(r.server_updated_at, r.id));
+
+  if (maxTs) return formatCursor(maxTs, maxId);
+  return since || formatCursor(serverTime, '');
+}
+
+async function handlePullSupabase(cfg, tenantCode, since, limit, metaOnly) {
+  const serverTime = new Date().toISOString();
+  const cursor = parseCursor(since);
+
+  if (metaOnly) {
+    const metaRows = await supabaseFetch(
+      cfg,
+      'washq_sync_meta',
+      `?tenant_code=eq.${encodeURIComponent(tenantCode)}&select=payload,client_updated_at,server_updated_at&limit=1`
+    );
+    const meta = Array.isArray(metaRows) && metaRows.length > 0 ? metaRows[0] : null;
+    return { ok: true, meta, orders: [], expenses: [], hasMore: false, nextCursor: '', serverTime };
+  }
+
+  const metaFilter = cursor.ts ? `&server_updated_at=gt.${encodeURIComponent(cursor.ts)}` : '';
+  const keysetFilter = cursor.ts
+    ? (cursor.id
+      ? `&or=(server_updated_at.gt.${encodeURIComponent(cursor.ts)},and(server_updated_at.eq.${encodeURIComponent(cursor.ts)},id.gt.${encodeURIComponent(cursor.id)}))`
+      : `&server_updated_at=gt.${encodeURIComponent(cursor.ts)}`)
+    : '';
   const fetchLimit = limit + 1;
 
   const [metaRows, orderRows, expenseRows] = await Promise.all([
     supabaseFetch(
       cfg,
       'washq_sync_meta',
-      `?tenant_code=eq.${encodeURIComponent(tenantCode)}${sinceFilter}&select=payload,client_updated_at,server_updated_at&limit=1`
+      `?tenant_code=eq.${encodeURIComponent(tenantCode)}${metaFilter}&select=payload,client_updated_at,server_updated_at&limit=1`
     ),
     supabaseFetch(
       cfg,
       'washq_sync_orders',
-      `?tenant_code=eq.${encodeURIComponent(tenantCode)}${sinceFilter}&select=id,payload,deleted,client_updated_at,server_updated_at&order=server_updated_at.asc&limit=${fetchLimit}`
+      `?tenant_code=eq.${encodeURIComponent(tenantCode)}${keysetFilter}&select=id,payload,deleted,client_updated_at,server_updated_at&order=server_updated_at.asc,id.asc&limit=${fetchLimit}`
     ),
     supabaseFetch(
       cfg,
       'washq_sync_expenses',
-      `?tenant_code=eq.${encodeURIComponent(tenantCode)}${sinceFilter}&select=id,payload,deleted,client_updated_at,server_updated_at&order=server_updated_at.asc&limit=${fetchLimit}`
+      `?tenant_code=eq.${encodeURIComponent(tenantCode)}${keysetFilter}&select=id,payload,deleted,client_updated_at,server_updated_at&order=server_updated_at.asc,id.asc&limit=${fetchLimit}`
     )
   ]);
 
   const rawOrders = Array.isArray(orderRows) ? orderRows : [];
   const rawExpenses = Array.isArray(expenseRows) ? expenseRows : [];
-  const hasMore = rawOrders.length > limit || rawExpenses.length > limit;
+  const ordersTruncated = rawOrders.length > limit;
+  const expensesTruncated = rawExpenses.length > limit;
+  const hasMore = ordersTruncated || expensesTruncated;
   const orders = rawOrders.slice(0, limit);
   const expenses = rawExpenses.slice(0, limit);
   const meta = Array.isArray(metaRows) && metaRows.length > 0 ? metaRows[0] : null;
+  const nextCursor = computeNextCursor(since, meta, orders, expenses, ordersTruncated, expensesTruncated, serverTime);
 
-  let maxCursor = since || '';
-  const bumpCursor = (ts) => {
-    if (ts && (!maxCursor || toEpochMs(ts) > toEpochMs(maxCursor))) maxCursor = ts;
-  };
-  if (meta) bumpCursor(meta.server_updated_at);
-  orders.forEach(r => bumpCursor(r.server_updated_at));
-  expenses.forEach(r => bumpCursor(r.server_updated_at));
-
-  const serverTime = new Date().toISOString();
-  return {
-    ok: true,
-    meta,
-    orders,
-    expenses,
-    hasMore,
-    nextCursor: maxCursor || serverTime,
-    serverTime
-  };
+  return { ok: true, meta, orders, expenses, hasMore, nextCursor, serverTime };
 }
 
-function handlePullLocal(tenantCode, since, limit) {
+function handlePullLocal(tenantCode, since, limit, metaOnly) {
   const store = loadLocalSyncStore();
-  const sinceMs = since ? toEpochMs(since) : -1;
+  const serverTime = new Date().toISOString();
+  const cursor = parseCursor(since);
 
   const metaRow = store.meta[tenantCode] || null;
-  const meta = metaRow && toEpochMs(metaRow.server_updated_at) > sinceMs ? metaRow : null;
+  if (metaOnly) {
+    return { ok: true, meta: metaRow, orders: [], expenses: [], hasMore: false, nextCursor: '', serverTime };
+  }
+
+  const meta = metaRow && (!cursor.ts || toEpochMs(metaRow.server_updated_at) > cursor.tsMs) ? metaRow : null;
+
+  const passesKeyset = (r) => {
+    if (!cursor.ts) return true;
+    const rowMs = toEpochMs(r.server_updated_at);
+    if (rowMs > cursor.tsMs) return true;
+    if (cursor.id && rowMs === cursor.tsMs && String(r.id) > cursor.id) return true;
+    return false;
+  };
 
   const allOrders = Object.values(store.orders[tenantCode] || {})
-    .filter(r => toEpochMs(r.server_updated_at) > sinceMs)
-    .sort((a, b) => toEpochMs(a.server_updated_at) - toEpochMs(b.server_updated_at));
+    .filter(passesKeyset)
+    .sort((a, b) => compareKeyset(a.server_updated_at, a.id, b.server_updated_at, b.id));
 
   const allExpenses = Object.values(store.expenses[tenantCode] || {})
-    .filter(r => toEpochMs(r.server_updated_at) > sinceMs)
-    .sort((a, b) => toEpochMs(a.server_updated_at) - toEpochMs(b.server_updated_at));
+    .filter(passesKeyset)
+    .sort((a, b) => compareKeyset(a.server_updated_at, a.id, b.server_updated_at, b.id));
 
-  const hasMore = allOrders.length > limit || allExpenses.length > limit;
+  const ordersTruncated = allOrders.length > limit;
+  const expensesTruncated = allExpenses.length > limit;
+  const hasMore = ordersTruncated || expensesTruncated;
   const orders = allOrders.slice(0, limit);
   const expenses = allExpenses.slice(0, limit);
+  const nextCursor = computeNextCursor(since, meta, orders, expenses, ordersTruncated, expensesTruncated, serverTime);
 
-  let maxCursor = since || '';
-  const bumpCursor = (ts) => {
-    if (ts && (!maxCursor || toEpochMs(ts) > toEpochMs(maxCursor))) maxCursor = ts;
-  };
-  if (meta) bumpCursor(meta.server_updated_at);
-  orders.forEach(r => bumpCursor(r.server_updated_at));
-  expenses.forEach(r => bumpCursor(r.server_updated_at));
-
-  const serverTime = new Date().toISOString();
-  return {
-    ok: true,
-    meta,
-    orders,
-    expenses,
-    hasMore,
-    nextCursor: maxCursor || serverTime,
-    serverTime
-  };
+  return { ok: true, meta, orders, expenses, hasMore, nextCursor, serverTime };
 }
 
 module.exports = async function handler(req, res) {
@@ -390,9 +481,10 @@ module.exports = async function handler(req, res) {
 
     const since = typeof body.since === 'string' && body.since.trim() ? body.since.trim() : '';
     const limit = Math.min(500, Math.max(1, Number(body.limit) || 500));
+    const metaOnly = Boolean(body.metaOnly);
     const result = check.cfg
-      ? await handlePullSupabase(check.cfg, tenantCode, since, limit)
-      : handlePullLocal(tenantCode, since, limit);
+      ? await handlePullSupabase(check.cfg, tenantCode, since, limit, metaOnly)
+      : handlePullLocal(tenantCode, since, limit, metaOnly);
     return res.status(200).json(result);
   } catch (err) {
     return res.status(500).json({ ok: false, error: err.message || 'Error en sincronización.' });

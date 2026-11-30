@@ -23,10 +23,24 @@
         if (viewSubtitle) viewSubtitle.textContent = `Hola, ${appState.currentWasherName || 'Operario'}. Resumen de tus vehículos atendidos y comisiones acumuladas hoy.`;
         if (btnNewWasher) btnNewWasher.style.display = 'none';
 
-        // Buscar estrictamente su propio perfil
-        const myProfile = appState.washers.find(w => w.id === myWasherId) || appState.washers[0];
+        // Buscar estrictamente su propio perfil (nunca caer a washers[0])
+        const myProfile = (appState.washers || []).find(w => w.id === myWasherId && w.active !== false);
         if (!myProfile) {
-          grid.innerHTML = '<div style="padding: 24px; text-align: center; color: var(--text-muted);">No se encontró el perfil de operario.</div>';
+          if (typeof showToast === 'function') {
+            showToast('Tu perfil de operario ya no está activo. Inicia sesión nuevamente.', 'warning');
+          }
+          if (typeof inactivityWatchdogInterval !== 'undefined' && inactivityWatchdogInterval) {
+            clearInterval(inactivityWatchdogInterval);
+            inactivityWatchdogInterval = null;
+          }
+          if (window.WashQBundles && window.WashQBundles.pro && window.WashQBundles.pro.syncClient) {
+            window.WashQBundles.pro.syncClient.stop();
+          }
+          isScreenLocked = false;
+          if (typeof clearActiveSession === 'function') clearActiveSession();
+          activeTenant = null;
+          appState.tenantId = null;
+          if (typeof showAuthScreen === 'function') showAuthScreen();
           return;
         }
 
@@ -110,9 +124,15 @@
       // =========================================================================
       // MODO ADMIN / CAJERO: Liquidación de todos los operarios
       // =========================================================================
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowWasherEdit: true };
+      const canEditWashers = appState.currentRole === 'admin' && plan.allowWasherEdit !== false;
       if (viewTitle) viewTitle.textContent = 'Liquidación de Operarios';
-      if (viewSubtitle) viewSubtitle.textContent = 'Cálculo automático de comisiones y control del equipo de trabajo.';
-      if (btnNewWasher) btnNewWasher.style.display = appState.currentRole === 'admin' ? 'inline-flex' : 'none';
+      if (viewSubtitle) {
+        viewSubtitle.textContent = (appState.currentRole === 'admin' && plan.allowWasherEdit === false)
+          ? 'En Plan Básico, la lista de operarios y sus PINs se administran desde la Consola Master de Kodiquett.'
+          : 'Cálculo automático de comisiones y control del equipo de trabajo.';
+      }
+      if (btnNewWasher) btnNewWasher.style.display = canEditWashers ? 'inline-flex' : 'none';
 
       appState.washers.forEach(w => {
         const washerOrders = appState.orders.filter(o => !o.deleted && o.washerId === w.id && o.status === 'entregado' && !o.commissionSettledAt);
@@ -131,7 +151,7 @@
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
               <span class="washer-status-pill" style="${w.active ? '' : 'background:#F1F5F9; color:#64748B;'}">${w.active ? 'Activo' : 'Inactivo'}</span>
-              ${appState.currentRole === 'admin' ? `
+              ${canEditWashers ? `
                 <button class="btn-admin-icon" title="Editar Operario" onclick="openEditWasherModal('${escapeHtml(w.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
                 <button class="btn-admin-icon danger" title="Eliminar Operario" onclick="deleteWasher('${escapeHtml(w.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
               ` : ''}
@@ -151,7 +171,7 @@
             <button class="btn-card-action btn-settle-washer" style="flex: 1;">
               Pagar Liquidación
             </button>
-            ${appState.currentRole === 'admin' ? `
+            ${canEditWashers ? `
               <button class="btn-card-action" onclick="toggleWasherActive('${escapeHtml(w.id)}')">
                 ${w.active ? 'Pausar' : 'Reactivar'}
               </button>
@@ -165,10 +185,14 @@
 
     function openNewWasherModal() {
       if (appState.currentRole !== 'admin') {
-        alert('Acceso restringido: solo el administrador puede registrar operarios.');
+        showToast('Acceso restringido: solo el administrador puede registrar operarios.', 'error');
         return;
       }
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxWashers: 999, name: 'WashQ' };
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxWashers: 999, allowWasherEdit: true, name: 'WashQ' };
+      if (plan.allowWasherEdit === false) {
+        showToast('En Plan Básico los operarios se administran desde la Consola Master.', 'warning');
+        return;
+      }
       if ((appState.washers || []).length >= (plan.maxWashers || 999)) {
         showToast(`Tu ${plan.name} permite máximo ${plan.maxWashers} operarios. Actualiza tu plan con Kodiquett.`, 'warning');
         return;
@@ -179,7 +203,8 @@
       document.getElementById('washerPhoneInput').value = '';
       const pinInput = document.getElementById('washerPinInput');
       if (pinInput) {
-        pinInput.value = '1111';
+        pinInput.value = '';
+        pinInput.placeholder = '4 dígitos (ej: 1111)';
         const pinGrp = pinInput.closest('.form-group');
         if (pinGrp) pinGrp.style.display = '';
       }
@@ -190,7 +215,12 @@
 
     function openEditWasherModal(wId) {
       if (appState.currentRole !== 'admin') {
-        alert('Acceso restringido: solo el administrador puede editar operarios.');
+        showToast('Acceso restringido: solo el administrador puede editar operarios.', 'error');
+        return;
+      }
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowWasherEdit: true };
+      if (plan.allowWasherEdit === false) {
+        showToast('En Plan Básico los operarios se administran desde la Consola Master.', 'warning');
         return;
       }
       const washer = appState.washers.find(w => w.id === wId);
@@ -202,7 +232,8 @@
       document.getElementById('washerPhoneInput').value = washer.phone || '';
       const pinInput = document.getElementById('washerPinInput');
       if (pinInput) {
-        pinInput.value = washer.pin || '1111';
+        pinInput.value = '';
+        pinInput.placeholder = washer.pinHash ? 'Dejar vacío para mantener PIN actual' : 'Nuevo PIN (4 dígitos)';
         const pinGrp = pinInput.closest('.form-group');
         if (pinGrp) pinGrp.style.display = '';
       }
@@ -211,46 +242,62 @@
       openModal('modalWasher');
     }
 
-    function saveWasher() {
+    async function saveWasher() {
       if (appState.currentRole !== 'admin') {
-        alert('Acceso restringido: solo el administrador puede crear o modificar operarios.');
+        showToast('Acceso restringido: solo el administrador puede crear o modificar operarios.', 'error');
+        return;
+      }
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxWashers: 999, allowWasherEdit: true, name: 'WashQ' };
+      if (plan.allowWasherEdit === false) {
+        showToast('En Plan Básico los operarios se administran desde la Consola Master.', 'warning');
         return;
       }
       const editId = document.getElementById('washerEditId').value;
       const name = document.getElementById('washerNameInput').value.trim();
       const phone = document.getElementById('washerPhoneInput').value.trim();
-      const pin = document.getElementById('washerPinInput').value.trim() || '1111';
+      const pin = document.getElementById('washerPinInput').value.trim();
       const active = document.getElementById('washerActiveStatusSelect').value === 'true';
 
       if (!name) {
-        alert('Ingrese el nombre del operario');
+        showToast('Ingrese el nombre del operario.', 'warning');
         return;
       }
 
-      if (pin.length !== 4 || !/^\d{4}$/.test(pin)) {
-        alert('El PIN personal debe ser de exactamente 4 dígitos numéricos.');
-        return;
-      }
-
+      const tenantCode = (activeTenant && activeTenant.code) ? activeTenant.code : '';
       if (editId) {
         const washer = appState.washers.find(w => w.id === editId);
         if (washer) {
+          if (pin) {
+            if (!/^\d{4}$/.test(pin)) {
+              showToast('El PIN personal debe ser de exactamente 4 dígitos numéricos.', 'warning');
+              return;
+            }
+            washer.pinHash = await hashPinClient(tenantCode, `${washer.id}:${pin}`);
+          } else if (!washer.pinHash) {
+            showToast('Asigna un PIN de 4 dígitos para este operario.', 'warning');
+            return;
+          }
+          delete washer.pin;
           washer.name = name;
           washer.phone = phone;
-          washer.pin = pin;
           washer.active = active;
         }
       } else {
-        const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxWashers: 999, name: 'WashQ' };
         if ((appState.washers || []).length >= (plan.maxWashers || 999)) {
           showToast(`Tu ${plan.name} permite máximo ${plan.maxWashers} operarios.`, 'warning');
           return;
         }
+        if (!/^\d{4}$/.test(pin)) {
+          showToast('El PIN personal debe ser de exactamente 4 dígitos numéricos.', 'warning');
+          return;
+        }
+        const newId = 'w_' + Date.now();
+        const pinHash = await hashPinClient(tenantCode, `${newId}:${pin}`);
         appState.washers.push({
-          id: 'w_' + Date.now(),
+          id: newId,
           name: name,
           phone: phone,
-          pin: pin,
+          pinHash: pinHash,
           active: active
         });
       }
@@ -258,11 +305,17 @@
       saveToStorage({ type: 'meta' });
       closeModal('modalWasher');
       renderAllViews();
+      showToast('Operario guardado correctamente.', 'success');
     }
 
     async function deleteWasher(wId) {
       if (appState.currentRole !== 'admin') {
         showToast('Acceso restringido: solo el administrador puede eliminar operarios.', 'error');
+        return;
+      }
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowWasherEdit: true };
+      if (plan.allowWasherEdit === false) {
+        showToast('En Plan Básico los operarios se administran desde la Consola Master.', 'warning');
         return;
       }
       const washer = appState.washers.find(w => w.id === wId);
@@ -284,6 +337,8 @@
 
     function deleteWasherFromModal() {
       if (appState.currentRole !== 'admin') return;
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowWasherEdit: true };
+      if (plan.allowWasherEdit === false) return;
       const wId = document.getElementById('washerEditId').value;
       if (wId) {
         deleteWasher(wId);
@@ -293,6 +348,11 @@
 
     function toggleWasherActive(wId) {
       if (appState.currentRole !== 'admin') return;
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowWasherEdit: true };
+      if (plan.allowWasherEdit === false) {
+        showToast('En Plan Básico los operarios se administran desde la Consola Master.', 'warning');
+        return;
+      }
       const washer = appState.washers.find(w => w.id === wId);
       if (washer) {
         washer.active = !washer.active;

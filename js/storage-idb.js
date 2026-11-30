@@ -401,7 +401,7 @@ function enqueueSave(dirtyHint = { type: 'full' }) {
 
   // Capturar snapshot ligero en el instante del llamado para evitar carreras con mutaciones posteriores
   const now = Date.now();
-  const syncEnabled = shouldEnqueueCloudSync();
+  const syncEnabled = !hint.skipSyncQueue && shouldEnqueueCloudSync();
   const stateRef = typeof appState !== 'undefined' ? appState : {};
 
   let payloadSnapshot = null;

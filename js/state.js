@@ -22,23 +22,94 @@
       return PLAN_TIERS['express'];
     }
 
+    let lastActivatedTenantCodeAt = { code: '', ts: 0 };
+
     async function validateTenantRolePin(tenant, roleId, enteredPin) {
       if (!tenant) return false;
       const pin = String(enteredPin || '').trim();
       const targetHash = roleId === 'admin'
         ? tenant.adminPinHash
-        : (roleId === 'cajero'
-          ? tenant.cajeroPinHash
-          : (roleId === 'operario' ? tenant.operarioPinHash : ''));
+        : (roleId === 'cajero' ? tenant.cajeroPinHash : '');
       if (targetHash && typeof hashPinClient === 'function') {
         const computed = await hashPinClient(tenant.code, pin);
         return computed === targetHash;
       }
-      // Compatibilidad temporal solo para sedes offline antiguas sin hash aún sincronizado
       if (roleId === 'admin' && tenant.adminPin) return pin === tenant.adminPin;
       if (roleId === 'cajero' && tenant.cajeroPin) return pin === tenant.cajeroPin;
-      if (roleId === 'operario' && tenant.operarioPin) return pin === tenant.operarioPin;
       return false;
+    }
+
+    async function validateWasherPin(tenantCode, washer, enteredPin) {
+      if (!washer) return false;
+      const pin = String(enteredPin || '').trim();
+      if (!pin) return false;
+      if (washer.pinHash && typeof hashPinClient === 'function') {
+        const computed = await hashPinClient(tenantCode, `${washer.id}:${pin}`);
+        return computed === washer.pinHash;
+      }
+      if (washer.pin) return pin === String(washer.pin).trim();
+      return false;
+    }
+
+    async function hydratePreLoginMeta(tenant, incomingMetaOrWashers) {
+      if (!tenant || !tenant.id || !incomingMetaOrWashers) return;
+      const tId = tenant.id;
+      const freshBase = createDefaultAppState(tenant);
+      let existingSnap = null;
+      if (typeof loadTenantSnapshot === 'function') {
+        existingSnap = await loadTenantSnapshot(tId);
+      }
+      const existingMeta = (existingSnap && existingSnap.found && existingSnap.meta) ? existingSnap.meta : null;
+
+      let nextMeta;
+      if (Array.isArray(incomingMetaOrWashers)) {
+        nextMeta = {
+          ...(existingMeta || {
+            tenantId: tId,
+            config: freshBase.config,
+            services: freshBase.services,
+            paymentMethods: freshBase.paymentMethods,
+            expenseCategories: freshBase.expenseCategories,
+            roles: freshBase.roles,
+            nextTicketNumber: freshBase.nextTicketNumber
+          }),
+          tenantId: tId,
+          washers: incomingMetaOrWashers,
+          updatedAt: Date.now()
+        };
+      } else {
+        const cleanRemote = {};
+        Object.keys(incomingMetaOrWashers).forEach(k => {
+          if (incomingMetaOrWashers[k] !== undefined) cleanRemote[k] = incomingMetaOrWashers[k];
+        });
+        nextMeta = {
+          tenantId: tId,
+          config: freshBase.config,
+          services: freshBase.services,
+          washers: freshBase.washers,
+          paymentMethods: freshBase.paymentMethods,
+          expenseCategories: freshBase.expenseCategories,
+          roles: freshBase.roles,
+          nextTicketNumber: freshBase.nextTicketNumber,
+          ...(existingMeta || {}),
+          ...cleanRemote,
+          updatedAt: Date.now()
+        };
+      }
+
+      if (typeof washqIdbAvailable !== 'undefined' && washqIdbAvailable && typeof washqIdb !== 'undefined' && washqIdb) {
+        try {
+          const tx = washqIdb.transaction(['meta'], 'readwrite');
+          tx.objectStore('meta').put(nextMeta);
+          await idbTxDone(tx);
+          return;
+        } catch (e) {}
+      }
+      try {
+        const key = getTenantStorageKey(tId);
+        const cur = JSON.parse(localStorage.getItem(key) || 'null') || freshBase;
+        localStorage.setItem(key, JSON.stringify({ ...cur, ...nextMeta }));
+      } catch (e) {}
     }
 
     async function syncSiblingOrgTenants(code) {
@@ -159,8 +230,11 @@
             if (activeTenant.plan !== planId) { activeTenant.plan = planId; tenantChanged = true; }
             if (data.adminPinHash) { activeTenant.adminPinHash = data.adminPinHash; delete activeTenant.adminPin; tenantChanged = true; }
             if (data.cajeroPinHash) { activeTenant.cajeroPinHash = data.cajeroPinHash; delete activeTenant.cajeroPin; tenantChanged = true; }
-            if (data.operarioPinHash) { activeTenant.operarioPinHash = data.operarioPinHash; delete activeTenant.operarioPin; tenantChanged = true; }
             if (data.orgId) { activeTenant.orgId = data.orgId; tenantChanged = true; }
+            if (PLAN_TIERS[planId] && PLAN_TIERS[planId].allowWasherEdit === false && Array.isArray(data.washers) && data.washers.length > 0) {
+              appState.washers = data.washers;
+              tenantChanged = true;
+            }
             if (data.washType && ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) && activeTenant.washType !== data.washType) {
               activeTenant.washType = data.washType;
               appState.config.washType = data.washType;
@@ -264,14 +338,14 @@
       }
     }
 
-    function persistActiveSession(sessionObj, lastCode) {
+    async function persistActiveSession(sessionObj, lastCode) {
       try {
         localStorage.setItem('washq_active_session', JSON.stringify(sessionObj));
         if (lastCode) localStorage.setItem('washq_last_tenant_code', lastCode);
       } catch (e) {}
       if (typeof idbSetSystem === 'function') {
-        idbSetSystem('active_session', sessionObj);
-        if (lastCode) idbSetSystem('last_tenant_code', lastCode);
+        await idbSetSystem('active_session', sessionObj);
+        if (lastCode) await idbSetSystem('last_tenant_code', lastCode);
       }
     }
 
@@ -383,15 +457,6 @@
       }
     }
 
-    function quickLoginLastTenant() {
-      const lastCode = localStorage.getItem('washq_last_tenant_code');
-      if (lastCode) {
-        const codeInput = document.getElementById('tenantCodeInput');
-        if (codeInput) codeInput.value = lastCode;
-        submitTenantCode();
-      }
-    }
-
     async function submitTenantCode() {
       const input = document.getElementById('tenantCodeInput');
       const code = input ? input.value.trim().toUpperCase() : '';
@@ -451,7 +516,6 @@
             tenant.city = data.city || tenant.city;
             if (data.adminPinHash) { tenant.adminPinHash = data.adminPinHash; delete tenant.adminPin; }
             if (data.cajeroPinHash) { tenant.cajeroPinHash = data.cajeroPinHash; delete tenant.cajeroPin; }
-            if (data.operarioPinHash) { tenant.operarioPinHash = data.operarioPinHash; delete tenant.operarioPin; }
             tenant.orgId = data.orgId || tenant.orgId || tenant.code;
             tenant.washType = remoteWashType;
             tenant.plan = remotePlan;
@@ -468,14 +532,37 @@
               active: true,
               adminPinHash: data.adminPinHash || '',
               cajeroPinHash: data.cajeroPinHash || '',
-              operarioPinHash: data.operarioPinHash || '',
               washType: remoteWashType,
               plan: remotePlan
             };
             tenantsRegistry.push(tenant);
           }
 
+          lastActivatedTenantCodeAt = { code: tenant.code.toUpperCase(), ts: Date.now() };
           persistTenantsRegistry();
+
+          // Hidratar operarios antes de Paso 2: en Básico desde activateDevice; en Turbo/Full vía pull metaOnly
+          if (PLAN_TIERS[remotePlan] && PLAN_TIERS[remotePlan].allowWasherEdit === false && Array.isArray(data.washers) && data.washers.length > 0) {
+            await hydratePreLoginMeta(tenant, data.washers);
+          } else if (PLAN_TIERS[remotePlan] && PLAN_TIERS[remotePlan].allowCloudSync === true) {
+            try {
+              const metaResp = await fetch('/api/sync', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-WashQ-License': data.signedToken
+                },
+                body: JSON.stringify({ action: 'pull', since: '', metaOnly: true })
+              });
+              if (metaResp.ok) {
+                const metaData = await metaResp.json();
+                if (metaData && metaData.ok && metaData.meta && metaData.meta.payload) {
+                  await hydratePreLoginMeta(tenant, metaData.meta.payload);
+                }
+              }
+            } catch (e) {}
+          }
+
           if (errEl) errEl.style.display = 'none';
           await chooseTenantForLogin(tenant.id);
           return;
@@ -532,7 +619,8 @@
     }
 
     async function loadTenantWashersForPicker(tenantId) {
-      let tempWashers = [...DEFAULT_WASHERS];
+      const isDemoTenant = tenantId === 'cali-express';
+      let tempWashers = isDemoTenant ? [...DEFAULT_WASHERS] : [];
       try {
         if (typeof readTenantWashers === 'function') {
           const idbWashers = await readTenantWashers(tenantId);
@@ -541,7 +629,7 @@
           }
         } else {
           const storageKey = getTenantStorageKey(tenantId);
-          const saved = localStorage.getItem(storageKey) || (tenantId === 'cali-express' ? localStorage.getItem('washq_cali_db') : null);
+          const saved = localStorage.getItem(storageKey) || (isDemoTenant ? localStorage.getItem('washq_cali_db') : null);
           if (saved) {
             const parsed = JSON.parse(saved);
             if (parsed.washers && parsed.washers.length > 0) {
@@ -554,12 +642,20 @@
       const select = document.getElementById('authWasherSelect');
       if (select) {
         select.innerHTML = '';
-        tempWashers.filter(w => w.active !== false).forEach(w => {
+        const activeWashers = tempWashers.filter(w => w.active !== false);
+        if (activeWashers.length === 0) {
           const opt = document.createElement('option');
-          opt.value = w.id;
-          opt.textContent = w.name;
+          opt.value = '';
+          opt.textContent = 'Pide al Administrador iniciar sesión primero en este equipo';
           select.appendChild(opt);
-        });
+        } else {
+          activeWashers.forEach(w => {
+            const opt = document.createElement('option');
+            opt.value = w.id;
+            opt.textContent = w.name;
+            select.appendChild(opt);
+          });
+        }
       }
     }
 
@@ -576,21 +672,16 @@
 
       const pinContainer = document.getElementById('authPinContainer');
       const operarioGroup = document.getElementById('authOperarioPickerGroup');
-      const pinHint = document.getElementById('pinHintText');
       const pinLabel = document.querySelector('#authPinContainer .form-label span');
 
       if (roleId === 'operario' || roleId === 'lavador') {
         if (operarioGroup) operarioGroup.style.display = 'block';
         if (pinContainer) pinContainer.style.display = 'flex';
         if (pinLabel) pinLabel.textContent = 'Ingresa tu PIN personal de operario';
-        updateOperarioPinHint();
       } else {
         if (operarioGroup) operarioGroup.style.display = 'none';
         if (pinContainer) pinContainer.style.display = 'flex';
         if (pinLabel) pinLabel.textContent = 'Ingresa el PIN de seguridad de tu perfil';
-        if (pinHint) {
-          pinHint.textContent = 'Ingresa tu PIN de 4 dígitos.';
-        }
       }
 
       clearPinKey();
@@ -606,15 +697,8 @@
       clearPinKey();
       const errPin = document.getElementById('authPinError');
       if (errPin) errPin.style.display = 'none';
-      updateOperarioPinHint();
       const pinIn = document.getElementById('authPinInput');
       if (pinIn && typeof pinIn.focus === 'function') pinIn.focus();
-    }
-
-    function updateOperarioPinHint() {
-      const pinHint = document.getElementById('pinHintText');
-      if (!pinHint) return;
-      pinHint.textContent = 'Ingresa tu PIN personal de 4 dígitos.';
     }
 
     async function submitAuthLogin() {
@@ -627,14 +711,15 @@
         const washerId = select ? select.value : null;
 
         const tenantId = activeTenant.id;
-        let washers = [...DEFAULT_WASHERS];
+        const isDemoTenant = tenantId === 'cali-express';
+        let washers = isDemoTenant ? [...DEFAULT_WASHERS] : [];
         try {
           if (typeof readTenantWashers === 'function') {
             const loadedWashers = await readTenantWashers(tenantId);
             if (Array.isArray(loadedWashers) && loadedWashers.length > 0) washers = loadedWashers;
           } else {
             const storageKey = getTenantStorageKey(tenantId);
-            const saved = localStorage.getItem(storageKey) || (tenantId === 'cali-express' ? localStorage.getItem('washq_cali_db') : null);
+            const saved = localStorage.getItem(storageKey) || (isDemoTenant ? localStorage.getItem('washq_cali_db') : null);
             if (saved) {
               const parsed = JSON.parse(saved);
               if (parsed.washers && parsed.washers.length > 0) washers = parsed.washers;
@@ -642,14 +727,15 @@
           }
         } catch (e) {}
 
-        const washer = washers.find(w => w.id === washerId);
+        const washer = washers.find(w => w.id === washerId && w.active !== false);
         if (!washer) {
-          showToast('Por favor selecciona un operario.', 'warning');
+          showToast('No hay un operario activo seleccionado. Pide al Administrador iniciar sesión primero.', 'warning');
+          clearPinKey();
           return;
         }
 
-        const expectedPin = washer.pin || '1111';
-        if (enteredPin === expectedPin) {
+        const isValidWasherPin = await validateWasherPin(activeTenant.code, washer, enteredPin);
+        if (isValidWasherPin) {
           const rememberEl = document.getElementById('rememberSessionCheck');
           const remember = rememberEl ? rememberEl.checked : true;
           await executeLoginSuccess(activeTenant, 'operario', washer.id, washer.name, remember);
@@ -723,7 +809,7 @@
       }
 
       if (remember) {
-        persistActiveSession({
+        await persistActiveSession({
           tenantId: tenant.id,
           role: role,
           washerId: washerId,
@@ -749,9 +835,12 @@
       if (authScreen) authScreen.style.display = 'none';
       if (appShell) appShell.style.display = 'flex';
 
-      setRole(role, washerId, washerName);
+      await setRole(role, washerId, washerName);
       lastUserActivityTime = Date.now();
       isScreenLocked = false;
+      if (window.WashQBundles && window.WashQBundles.pro && window.WashQBundles.pro.syncClient && typeof window.WashQBundles.pro.syncClient.start === 'function') {
+        window.WashQBundles.pro.syncClient.start();
+      }
       if (window.WashQBundles && window.WashQBundles.elite && typeof window.WashQBundles.elite.startInactivityWatchdog === 'function') {
         window.WashQBundles.elite.startInactivityWatchdog();
       }
@@ -760,7 +849,12 @@
           if (typeof renderStorageHealthStatus === 'function') renderStorageHealthStatus();
         });
       }
-      checkSystemLicenseWithServer(false);
+      const recentlyActivated = lastActivatedTenantCodeAt &&
+        lastActivatedTenantCodeAt.code === String(tenant.code || '').toUpperCase() &&
+        (Date.now() - lastActivatedTenantCodeAt.ts) < 15000;
+      if (!recentlyActivated) {
+        checkSystemLicenseWithServer(false);
+      }
     }
 
     
@@ -842,8 +936,8 @@
       if (appState.currentRole === 'admin' || appState.currentRole === 'cajero') {
         isValid = await validateTenantRolePin(activeTenant, appState.currentRole, enteredPin);
       } else {
-        const washer = appState.washers.find(w => w.id === appState.currentWasherId);
-        isValid = enteredPin === (washer ? (washer.pin || '1111') : '1111');
+        const washer = (appState.washers || []).find(w => w.id === appState.currentWasherId);
+        isValid = activeTenant ? await validateWasherPin(activeTenant.code, washer, enteredPin) : false;
       }
 
       if (isValid) {
@@ -1025,86 +1119,6 @@
       showToast('Has cerrado sesión correctamente.', 'info');
     }
 
-    function openCreateTenantModal() {
-      if (appState.currentRole !== 'admin') {
-        showToast('Acceso restringido: solo el administrador puede registrar nuevas sedes.', 'error');
-        return;
-      }
-      const plan = getActivePlan();
-      if (!isMultiSedeEnabled()) {
-        showToast('Tu Plan Básico incluye 1 sola sede. Actualiza a Plan Turbo (hasta 3 sedes) o Plan Full (ilimitadas).', 'warning');
-        return;
-      }
-      if (!canAddMoreTenants()) {
-        showToast(`Tu ${plan.name} permite máximo ${plan.maxTenants} sedes. Actualiza a Plan Full para sedes ilimitadas.`, 'warning');
-        return;
-      }
-      document.getElementById('newTenantName').value = '';
-      document.getElementById('newTenantCity').value = activeTenant ? activeTenant.city || 'Cali' : 'Cali';
-      document.getElementById('newTenantAddress').value = '';
-      document.getElementById('newTenantCode').value = '';
-      document.getElementById('newTenantPin').value = '1234';
-      const wtSel = document.getElementById('newTenantWashType');
-      if (wtSel) wtSel.value = (activeTenant && activeTenant.washType) ? activeTenant.washType : 'mixto';
-      openModal('modalCreateTenant');
-    }
-
-    function saveNewTenant() {
-      if (appState.currentRole !== 'admin') {
-        showToast('Acceso restringido: solo el administrador puede registrar nuevas sedes.', 'error');
-        return;
-      }
-      const plan = getActivePlan();
-      if (!isMultiSedeEnabled() || !canAddMoreTenants()) {
-        showToast(`Tu ${plan.name} permite máximo ${plan.maxTenants} sede(s). Actualiza tu plan con Kodiquett.`, 'warning');
-        return;
-      }
-      const name = document.getElementById('newTenantName').value.trim();
-      const city = document.getElementById('newTenantCity').value.trim() || 'Colombia';
-      const address = document.getElementById('newTenantAddress').value.trim();
-      const code = document.getElementById('newTenantCode').value.trim().toUpperCase();
-      const pin = document.getElementById('newTenantPin').value.trim() || '1234';
-      const washType = (document.getElementById('newTenantWashType') ? document.getElementById('newTenantWashType').value : 'mixto') || 'mixto';
-
-      if (!name || !code) {
-        alert('Por favor ingresa el nombre del autolavado y un código único (ej: CALI-02).');
-        return;
-      }
-
-      if (tenantsRegistry.some(t => t.code.toUpperCase() === code)) {
-        alert('Ya existe una sede con el código "' + code + '". Por favor elige otro.');
-        return;
-      }
-
-      const newTenant = {
-        id: 't_' + Date.now(),
-        code: code,
-        orgId: activeTenant ? (activeTenant.orgId || activeTenant.code) : code,
-        name: name,
-        city: city,
-        address: address || city,
-        phone: '',
-        ownerPhone: '',
-        active: true,
-        adminPin: pin,
-        cajeroPin: '0000',
-        washType: washType
-      };
-
-      tenantsRegistry.push(newTenant);
-      localStorage.setItem('washq_tenants_registry', JSON.stringify(tenantsRegistry));
-
-      closeModal('modalCreateTenant');
-      alert('Sede "' + name + '" registrada con éxito.\nCódigo de ingreso: ' + code + '\nEspecialidad: ' + (washType === 'solo_motos' ? 'Exclusivo Motos' : 'Mixto'));
-
-      localStorage.removeItem('washq_active_session');
-      const authScreen = document.getElementById('authScreen');
-      const appShell = document.getElementById('appShell');
-      if (authScreen) authScreen.style.display = 'flex';
-      if (appShell) appShell.style.display = 'none';
-      chooseTenantForLogin(newTenant.id);
-    }
-
     function createDefaultAppState(tenant) {
       const t = tenant || null;
       const plan = getActivePlan();
@@ -1245,10 +1259,14 @@
         }
 
         if (parsed) {
+          const cleanParsed = {};
+          Object.keys(parsed).forEach(k => {
+            if (parsed[k] !== undefined) cleanParsed[k] = parsed[k];
+          });
           appState = {
             ...freshBase,
-            ...parsed,
-            config: { ...freshBase.config, ...(parsed.config || {}) },
+            ...cleanParsed,
+            config: { ...freshBase.config, ...(cleanParsed.config || {}) },
             tenantId: tId
           };
           // El tipo de lavadero siempre lo gobierna la sede asignada desde Master
@@ -1269,7 +1287,8 @@
           if (tId === 'cali-express') {
             seedInitialOrders();
           }
-          saveToStorage({ type: 'full' });
+          // Semillas iniciales nunca entran a sync_queue
+          saveToStorage({ type: 'full', skipSyncQueue: true });
         }
       } catch (e) {
         console.error('Error cargando storage:', e);

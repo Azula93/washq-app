@@ -221,7 +221,12 @@
       const grid = document.getElementById('modalServicesGrid');
       if (!grid) return;
       grid.innerHTML = '';
+      appState.selectedServiceId = null;
       const services = appState.services.filter(s => s.type === type);
+      if (services.length === 0) {
+        grid.innerHTML = '<div style="grid-column: 1 / -1; padding: 14px; text-align: center; font-size: 0.82rem; color: var(--text-muted); background: var(--bg-canvas); border-radius: var(--radius-sm); border: 1px dashed var(--border-subtle);">No hay servicios configurados para este tipo de vehículo.</div>';
+        return;
+      }
       services.forEach((s, idx) => {
         const card = document.createElement('div');
         card.className = `service-select-card ${idx === 0 ? 'active' : ''}`;

@@ -82,12 +82,18 @@ function loadLocalStore() {
 
 function saveLocalStore(data) {
   memoryStore = data;
+  const serialized = JSON.stringify(data, null, 2);
   try {
     const dir = path.dirname(DATA_FILE);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     const tmpFile = DATA_FILE + '.tmp';
-    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tmpFile, DATA_FILE);
+    fs.writeFileSync(tmpFile, serialized, 'utf8');
+    try {
+      fs.renameSync(tmpFile, DATA_FILE);
+    } catch (renameErr) {
+      fs.writeFileSync(DATA_FILE, serialized, 'utf8');
+      try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (e) {}
+    }
     lastLoadedMtimeMs = fs.statSync(DATA_FILE).mtimeMs;
   } catch (e) {
     console.warn('[Licenses API] Aviso: No se pudo persistir a disco:', e.message);
@@ -111,11 +117,11 @@ function rowToTenant(row) {
     status: row.status || 'active',
     adminPin: row.admin_pin || '1234',
     cajeroPin: row.cajero_pin || '0000',
-    operarioPin: row.operario_pin || '1111',
     orgId: row.org_id || row.code,
     washType,
     seq: Number(row.seq) || 1,
     maxDevices: Number(row.max_devices) || getMaxDevicesForPlan(plan),
+    washersConfig: Array.isArray(row.washers_config) ? row.washers_config : [],
     firstActivatedAt: row.first_activated_at || null,
     createdAt: row.created_at || new Date().toISOString(),
     history: Array.isArray(row.history) ? row.history : []
@@ -134,15 +140,54 @@ function tenantToRow(t) {
     status: t.status || 'active',
     admin_pin: t.adminPin || '1234',
     cajero_pin: t.cajeroPin || '0000',
-    operario_pin: t.operarioPin || '1111',
     org_id: t.orgId || t.code,
     wash_type: washType,
     seq: Number(t.seq) || 1,
     max_devices: Number(t.maxDevices) || getMaxDevicesForPlan(plan),
+    washers_config: Array.isArray(t.washersConfig) ? t.washersConfig : [],
     first_activated_at: t.firstActivatedAt || null,
     created_at: t.createdAt || new Date().toISOString(),
     history: Array.isArray(t.history) ? t.history : []
   };
+}
+
+function normalizeWashersConfig(code, rawList, existingList = []) {
+  if (!Array.isArray(rawList)) return { ok: true, washers: Array.isArray(existingList) ? existingList : [] };
+  if (rawList.length > 3) {
+    return { ok: false, error: 'El Plan Básico permite máximo 3 operarios configurados en Master.' };
+  }
+  const existingById = new Map((Array.isArray(existingList) ? existingList : []).map(w => [String(w.id), w]));
+  const result = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i];
+    if (!item || typeof item !== 'object') continue;
+    const name = String(item.name || '').trim();
+    if (!name) {
+      return { ok: false, error: `El operario #${i + 1} debe tener un nombre válido.` };
+    }
+    const id = String(item.id || `w_${i + 1}`).trim();
+    const phone = String(item.phone || '').trim();
+    const active = item.active !== false;
+    const rawPin = item.pin !== undefined && item.pin !== null ? String(item.pin).trim() : '';
+    const prev = existingById.get(id);
+
+    let pinHash = '';
+    if (rawPin) {
+      if (!/^\d{4}$/.test(rawPin)) {
+        return { ok: false, error: `El PIN del operario "${name}" debe tener exactamente 4 dígitos numéricos.` };
+      }
+      pinHash = hashPin(code, `${id}:${rawPin}`);
+    } else if (prev && prev.pinHash) {
+      pinHash = prev.pinHash;
+    } else if (item.pinHash && typeof item.pinHash === 'string' && item.pinHash.length >= 32) {
+      pinHash = item.pinHash;
+    } else {
+      return { ok: false, error: `El operario nuevo "${name}" requiere un PIN inicial de 4 dígitos.` };
+    }
+
+    result.push({ id, name, phone, active, pinHash });
+  }
+  return { ok: true, washers: result };
 }
 
 function rowToDevice(row) {
@@ -276,6 +321,19 @@ function createRepository() {
           `?tenant_code=eq.${encodeURIComponent(code)}&device_id=eq.${encodeURIComponent(deviceId)}`,
           { method: 'DELETE' }
         );
+      },
+
+      async hasSyncData(code) {
+        try {
+          const rows = await supabaseFetch(
+            sb,
+            'washq_sync_meta',
+            `?tenant_code=eq.${encodeURIComponent(code)}&select=tenant_code&limit=1`
+          );
+          return Array.isArray(rows) && rows.length > 0;
+        } catch (e) {
+          return false;
+        }
       }
     };
   }
@@ -369,6 +427,21 @@ function createRepository() {
         store.devices[code] = store.devices[code].filter(d => d.deviceId !== deviceId);
         saveLocalStore(store);
       }
+    },
+
+    async hasSyncData(code) {
+      try {
+        const syncFile = path.join(process.cwd(), 'data', 'sync_store.json');
+        if (!fs.existsSync(syncFile)) return false;
+        const s = JSON.parse(fs.readFileSync(syncFile, 'utf8'));
+        return Boolean(
+          (s.meta && s.meta[code]) ||
+          (s.orders && s.orders[code] && Object.keys(s.orders[code]).length > 0) ||
+          (s.expenses && s.expenses[code] && Object.keys(s.expenses[code]).length > 0)
+        );
+      } catch (e) {
+        return false;
+      }
     }
   };
 }
@@ -391,11 +464,11 @@ function extractLicenseHeader(req) {
   return (req.headers && (req.headers['x-washq-license'] || req.headers['X-WashQ-License'])) || '';
 }
 
-function buildPublicTenantPayload(tenant, activeDevicesCount) {
+function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers = false } = {}) {
   const plan = ['express', 'pro', 'elite'].includes(tenant.plan) ? tenant.plan : 'express';
   const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(tenant.washType) ? tenant.washType : 'mixto';
   const maxDevices = Number(tenant.maxDevices) || getMaxDevicesForPlan(plan);
-  return {
+  const out = {
     code: tenant.code,
     name: tenant.name,
     city: tenant.city,
@@ -407,11 +480,20 @@ function buildPublicTenantPayload(tenant, activeDevicesCount) {
     status: tenant.status || 'active',
     adminPinHash: hashPin(tenant.code, tenant.adminPin || '1234'),
     cajeroPinHash: hashPin(tenant.code, tenant.cajeroPin || '0000'),
-    operarioPinHash: hashPin(tenant.code, tenant.operarioPin || '1111'),
     orgId: tenant.orgId || tenant.code,
     washType,
     seq: Number(tenant.seq) || 1
   };
+  if (includeWashers && plan === 'express' && Array.isArray(tenant.washersConfig) && tenant.washersConfig.length > 0) {
+    out.washers = tenant.washersConfig.map(w => ({
+      id: w.id,
+      name: w.name,
+      phone: w.phone || '',
+      active: w.active !== false,
+      pinHash: w.pinHash || ''
+    }));
+  }
+  return out;
 }
 
 module.exports = async (req, res) => {
@@ -618,7 +700,7 @@ module.exports = async (req, res) => {
           ok: true,
           found: true,
           signedToken,
-          ...buildPublicTenantPayload(tenant, activeCount),
+          ...buildPublicTenantPayload(tenant, activeCount, { includeWashers: true }),
           verifiedAt: new Date().toISOString()
         });
       }
@@ -641,7 +723,6 @@ module.exports = async (req, res) => {
         const plan = ['express', 'pro', 'elite'].includes(body.plan) ? body.plan : 'pro';
         const adminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : '1234';
         const cajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : '0000';
-        const operarioPin = /^\d{4}$/.test(String(body.operarioPin || '').trim()) ? String(body.operarioPin).trim() : '1111';
         const orgId = String(body.orgId || '').trim().toUpperCase() || code;
         const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : 'mixto';
 
@@ -654,6 +735,25 @@ module.exports = async (req, res) => {
           return res.status(400).json({ ok: false, error: `Ya existe un autolavado con el código "${code}"` });
         }
 
+        const siblings = await repo.getTenantsByOrgId(orgId);
+        const maxTenants = MAX_TENANTS_BY_PLAN[plan] || 1;
+        if (siblings.length >= maxTenants) {
+          return res.status(403).json({
+            ok: false,
+            errorCode: 'MAX_TENANTS_REACHED',
+            error: `El negocio "${orgId}" ya alcanzó el límite de ${maxTenants} sede(s) para su plan.`
+          });
+        }
+
+        let washersConfig = [];
+        if (plan === 'express' && Array.isArray(body.washersConfig)) {
+          const norm = normalizeWashersConfig(code, body.washersConfig, []);
+          if (!norm.ok) {
+            return res.status(400).json({ ok: false, errorCode: 'INVALID_WASHERS_CONFIG', error: norm.error });
+          }
+          washersConfig = norm.washers;
+        }
+
         const now = new Date().toISOString();
         const newTenant = {
           code,
@@ -664,11 +764,11 @@ module.exports = async (req, res) => {
           status: 'active',
           adminPin,
           cajeroPin,
-          operarioPin,
           orgId,
           washType,
           seq: 1,
           maxDevices: getMaxDevicesForPlan(plan),
+          washersConfig,
           firstActivatedAt: null,
           createdAt: now,
           history: [
@@ -734,16 +834,34 @@ module.exports = async (req, res) => {
         const newCode = body.newCode ? String(body.newCode).trim().toUpperCase() : null;
         const newAdminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : (tenant.adminPin || '1234');
         const newCajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : (tenant.cajeroPin || '0000');
-        const newOperarioPin = /^\d{4}$/.test(String(body.operarioPin || '').trim()) ? String(body.operarioPin).trim() : (tenant.operarioPin || '1111');
         const rawOrgId = body.orgId !== undefined ? String(body.orgId).trim().toUpperCase() : (tenant.orgId || code);
         const newWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : (tenant.washType || 'mixto');
 
         if (newCode && newCode !== code) {
+          const [activeDevs, hasSync] = await Promise.all([
+            repo.listDevices(code),
+            repo.hasSyncData(code)
+          ]);
+          if ((activeDevs && activeDevs.length > 0) || hasSync) {
+            return res.status(409).json({
+              ok: false,
+              errorCode: 'CODE_LOCKED_AFTER_ACTIVATION',
+              error: `No se puede renombrar el código "${code}" porque ya tiene dispositivos activados o datos sincronizados.`
+            });
+          }
           const conflict = await repo.getTenant(newCode);
           if (conflict) {
             return res.status(400).json({ ok: false, error: `El código "${newCode}" ya está en uso por otro autolavado` });
           }
           tenant.code = newCode;
+        }
+
+        if (body.washersConfig !== undefined) {
+          const norm = normalizeWashersConfig(tenant.code, body.washersConfig, tenant.washersConfig);
+          if (!norm.ok) {
+            return res.status(400).json({ ok: false, errorCode: 'INVALID_WASHERS_CONFIG', error: norm.error });
+          }
+          tenant.washersConfig = norm.washers;
         }
 
         tenant.name = newName;
@@ -754,7 +872,6 @@ module.exports = async (req, res) => {
         tenant.maxDevices = getMaxDevicesForPlan(newPlan);
         tenant.adminPin = newAdminPin;
         tenant.cajeroPin = newCajeroPin;
-        tenant.operarioPin = newOperarioPin;
         tenant.orgId = rawOrgId || tenant.code;
         tenant.washType = newWashType;
         tenant.seq = (Number(tenant.seq) || 1) + 1;

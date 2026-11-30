@@ -19,7 +19,7 @@ if (isLocalhost) {
   self.addEventListener('install', () => self.skipWaiting());
   self.addEventListener('activate', (event) => {
     event.waitUntil(
-      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== 'washq-bundles-v1').map((k) => caches.delete(k))))
         .then(() => self.clients.claim())
     );
   });
@@ -29,7 +29,7 @@ if (isLocalhost) {
   });
 } else {
   // Configuración de Producción PWA Offline (Doble Bucket: núcleo vs bundles por plan)
-  const CORE_CACHE = 'washq-core-v6.3.1';
+  const CORE_CACHE = 'washq-core-v6.4.0';
   const BUNDLES_CACHE = 'washq-bundles-v1';
   const CORE_ASSETS = [
     '/',
@@ -125,7 +125,7 @@ if (isLocalhost) {
             }
           });
           return networkResponse;
-        }).catch(() => caches.match('/').then((r) => r || caches.match('/index.html')));
+        }).catch(() => Response.error());
       })
     );
   });

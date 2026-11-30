@@ -3,9 +3,9 @@
  * Define los planes de licencia, tenants iniciales, catálogo y estructura base de appState.
  */
 
-const WASHQ_APP_VERSION = 'v6.3.1';
-const WASHQ_BUILD_DATE = '28-Nov-2026';
-const WASHQ_CACHE_ID = 'washq-core-v6.3.1';
+const WASHQ_APP_VERSION = 'v6.4.0';
+const WASHQ_BUILD_DATE = '30-Nov-2026';
+const WASHQ_CACHE_ID = 'washq-core-v6.4.0';
 
 const DEFAULT_TENANTS = [
       {
@@ -57,6 +57,7 @@ const DEFAULT_TENANTS = [
         allowBackup: false,
         allowInactivityLock: false,
         allowBusinessNameEdit: false,
+        allowWasherEdit: false,
         description: 'Plan Básico (1 Sede, 2 Equipos, Hasta 3 Operarios y 5 Servicios)'
       },
       pro: {
@@ -83,6 +84,7 @@ const DEFAULT_TENANTS = [
         allowBackup: true,
         allowInactivityLock: false,
         allowBusinessNameEdit: true,
+        allowWasherEdit: true,
         description: 'Plan Turbo (Hasta 3 Sedes, 3 Equipos, 5 Operarios, Resumen, Excel y Backup)'
       },
       elite: {
@@ -109,6 +111,7 @@ const DEFAULT_TENANTS = [
         allowBackup: true,
         allowInactivityLock: true,
         allowBusinessNameEdit: true,
+        allowWasherEdit: true,
         description: 'Plan Full Vitalicio (5 Equipos/Sede, Ilimitado, Rendimiento y Bloqueo)'
       }
     };
@@ -127,14 +130,14 @@ const DEFAULT_TENANTS = [
 
     const DEFAULT_SERVICES = [
       { id: 's_m1', type: 'moto', name: 'Lavado Sencillo Moto', price: 12000, duration: 20, commType: 'porcentaje', commVal: 40 },
-      { id: 's_m2', type: 'moto', name: 'Lavado Especial + Silicona', price: 18000, duration: 30, commType: 'porcentaje', commVal: 40 },
-      { id: 's_m3', type: 'moto', name: 'Desengrase Motor + Detailing', price: 32000, duration: 45, commType: 'porcentaje', commVal: 40 },
       { id: 's_c1', type: 'carro', name: 'Lavado Sencillo (Solo Por Fuera)', price: 18000, duration: 25, commType: 'porcentaje', commVal: 40 },
       { id: 's_c2', type: 'carro', name: 'Lavado General (Interior + Exterior)', price: 26000, duration: 40, commType: 'porcentaje', commVal: 40 },
-      { id: 's_c3', type: 'carro', name: 'Lavado Full + Motor + Chasis', price: 45000, duration: 60, commType: 'porcentaje', commVal: 40 },
       { id: 's_suv1', type: 'suv', name: 'Lavado General SUV / Camioneta', price: 35000, duration: 50, commType: 'porcentaje', commVal: 40 },
-      { id: 's_suv2', type: 'suv', name: 'Lavado Full + Motor SUV', price: 60000, duration: 75, commType: 'porcentaje', commVal: 40 },
-      { id: 's_t1', type: 'taxi', name: 'Lavado Exprés Taxi', price: 16000, duration: 20, commType: 'porcentaje', commVal: 40 }
+      { id: 's_t1', type: 'taxi', name: 'Lavado Exprés Taxi', price: 16000, duration: 20, commType: 'porcentaje', commVal: 40 },
+      { id: 's_m2', type: 'moto', name: 'Lavado Especial + Silicona', price: 18000, duration: 30, commType: 'porcentaje', commVal: 40 },
+      { id: 's_m3', type: 'moto', name: 'Desengrase Motor + Detailing', price: 32000, duration: 45, commType: 'porcentaje', commVal: 40 },
+      { id: 's_c3', type: 'carro', name: 'Lavado Full + Motor + Chasis', price: 45000, duration: 60, commType: 'porcentaje', commVal: 40 },
+      { id: 's_suv2', type: 'suv', name: 'Lavado Full + Motor SUV', price: 60000, duration: 75, commType: 'porcentaje', commVal: 40 }
     ];
 
     const DEFAULT_WASHERS = [

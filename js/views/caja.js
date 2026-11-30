@@ -98,6 +98,10 @@
     }
 
     function openExpenseModal() {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden registrar gastos.', 'error');
+        return;
+      }
       document.getElementById('expenseEditId').value = '';
       document.getElementById('modalExpenseTitle').textContent = 'Registrar Gasto de Caja';
       document.getElementById('expenseDescription').value = '';
@@ -108,6 +112,10 @@
     }
 
     function openEditExpenseModal(expId) {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden editar gastos.', 'error');
+        return;
+      }
       const exp = appState.expenses.find(e => e.id === expId);
       if (!exp) return;
 
@@ -121,13 +129,17 @@
     }
 
     function saveExpense() {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden modificar gastos.', 'error');
+        return;
+      }
       const editId = document.getElementById('expenseEditId').value;
       const desc = document.getElementById('expenseDescription').value.trim();
       const cat = document.getElementById('expenseCategory').value;
       const amt = Number(document.getElementById('expenseAmount').value);
 
       if (!desc || !Number.isFinite(amt) || amt <= 0) {
-        alert('Complete la descripción y un monto válido mayor a 0.');
+        showToast('Complete la descripción y un monto válido mayor a 0.', 'warning');
         return;
       }
 
@@ -160,6 +172,10 @@
     }
 
     async function deleteExpense(expId) {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden eliminar gastos.', 'error');
+        return;
+      }
       const confirmed = await showConfirmDialog({
         title: '¿Eliminar gasto de caja?',
         message: 'Este gasto se descontará del historial de salidas de caja del día.',
@@ -180,6 +196,7 @@
     }
 
     function deleteExpenseFromModal() {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') return;
       const expId = document.getElementById('expenseEditId').value;
       if (expId) {
         deleteExpense(expId);
@@ -189,6 +206,10 @@
 
     // Gestión de Categorías de Gasto
     function openCategoryManagerModal() {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden gestionar categorías.', 'error');
+        return;
+      }
       renderCategoriesModalTable();
       openModal('modalCategories');
     }
@@ -213,6 +234,10 @@
     }
 
     async function promptNewCategory() {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden gestionar categorías.', 'error');
+        return;
+      }
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxExpenseCategories: 999, name: 'WashQ' };
       const maxCats = plan.maxExpenseCategories || 999;
       if ((appState.expenseCategories || []).length >= maxCats) {
@@ -240,6 +265,10 @@
     }
 
     function addExpenseCategoryFromInput() {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden gestionar categorías.', 'error');
+        return;
+      }
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxExpenseCategories: 999, name: 'WashQ' };
       const maxCats = plan.maxExpenseCategories || 999;
       if ((appState.expenseCategories || []).length >= maxCats) {
@@ -260,6 +289,10 @@
     }
 
     async function promptEditCategory(oldCat) {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden gestionar categorías.', 'error');
+        return;
+      }
       const newCat = await showInputDialog({
         title: 'Editar Categoría de Gasto',
         subtitle: `Renombra "${oldCat}" en tus registros de caja.`,
@@ -289,6 +322,10 @@
     }
 
     async function deleteCategory(cat) {
+      if (appState.currentRole !== 'admin' && appState.currentRole !== 'cajero') {
+        showToast('Acceso restringido: solo administrador o cajero pueden gestionar categorías.', 'error');
+        return;
+      }
       const confirmed = await showConfirmDialog({
         title: '¿Eliminar categoría?',
         message: '¿Estás seguro de eliminar la categoría "' + cat + '" de los gastos?',

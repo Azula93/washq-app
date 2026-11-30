@@ -570,6 +570,15 @@
         Cada operario tiene su propio PIN personal individual (para que no vean las ganancias de otros).
       </div>
 
+      <div id="newTenantBasicWashersSection" style="display: none; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; margin-bottom: 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <label class="form-label" style="margin: 0; color: var(--text-main);">Operarios Plan Básico (máx. 3)</label>
+          <button type="button" class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.72rem;" onclick="addMasterBasicWasherRow('new')">+ Añadir Operario</button>
+        </div>
+        <p style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 10px;">En Plan Básico los operarios se gestionan exclusivamente desde Master. Sus PINs se guardan en hash SHA-256.</p>
+        <div id="newBasicWashersList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+      </div>
+
       <div class="form-row-2">
         <div class="form-group">
           <label class="form-label">Negocio Padre (Opcional)</label>
@@ -665,7 +674,16 @@
         </div>
       </div>
       <div id="editTenantOperarioPinNote" style="font-size: 0.73rem; color: var(--text-muted); margin-top: -6px; margin-bottom: 12px;">
-        Cada operario tiene su propio PIN personal individual (gestionado en Liquidación de Operarios para que no vean las ganancias de otros).
+        Cada operario tiene su propio PIN personal individual (gestionado en Liquidación de Operarios en Turbo/Full, o aquí en Plan Básico).
+      </div>
+
+      <div id="editTenantBasicWashersSection" style="display: none; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; margin-bottom: 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <label class="form-label" style="margin: 0; color: var(--text-main);">Operarios Plan Básico (máx. 3)</label>
+          <button type="button" class="btn btn-secondary" style="padding: 4px 8px; font-size: 0.72rem;" onclick="addMasterBasicWasherRow('edit')">+ Añadir Operario</button>
+        </div>
+        <p style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 10px;">Deja el campo PIN vacío para mantener el PIN actual. Usa "Activo" para pausar sin perder historial.</p>
+        <div id="editBasicWashersList" style="display: flex; flex-direction: column; gap: 8px;"></div>
       </div>
 
       <div class="form-group">
@@ -910,7 +928,10 @@
             <td>${esc(t.city || 'Cali')}</td>
             <td>${esc(t.ownerPhone || 'Sin registrar')}</td>
             <td>
-              <span class="badge-plan badge-${safePlan}">${planDisplayMap[safePlan]}</span>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span class="badge-plan badge-${safePlan}">${planDisplayMap[safePlan]}</span>
+                ${t.status && t.status !== 'active' ? '<span class="badge-plan" style="background: rgba(239,68,68,0.16); color: #F87171; border: 1px solid rgba(239,68,68,0.35);">INACTIVO</span>' : ''}
+              </div>
               <span class="history-tag" style="color: ${devCount >= maxDev ? '#F59E0B' : 'var(--text-muted)'};">${devCount}/${maxDev} equipos</span>
             </td>
             <td>
@@ -1083,9 +1104,74 @@
       const planEl = document.getElementById(mode === 'new' ? 'newTenantPlan' : 'editTenantPlan');
       const gridEl = document.getElementById(mode === 'new' ? 'newTenantPinsGrid' : 'editTenantPinsGrid');
       const cajeroGrp = document.getElementById(mode === 'new' ? 'newTenantCajeroPinGroup' : 'editTenantCajeroPinGroup');
+      const basicWashersSec = document.getElementById(mode === 'new' ? 'newTenantBasicWashersSection' : 'editTenantBasicWashersSection');
       const isBasic = planEl && planEl.value === 'express';
       if (cajeroGrp) cajeroGrp.style.display = isBasic ? 'none' : '';
       if (gridEl) gridEl.style.gridTemplateColumns = isBasic ? '1fr' : '1fr 1fr';
+      if (basicWashersSec) basicWashersSec.style.display = isBasic ? 'block' : 'none';
+    }
+
+    function renderMasterBasicWashersList(mode, list) {
+      const container = document.getElementById(mode === 'new' ? 'newBasicWashersList' : 'editBasicWashersList');
+      if (!container) return;
+      container.innerHTML = '';
+      const items = Array.isArray(list) ? list.slice(0, 3) : [];
+      items.forEach((w) => addMasterBasicWasherRow(mode, w));
+    }
+
+    function addMasterBasicWasherRow(mode, preset = null) {
+      const container = document.getElementById(mode === 'new' ? 'newBasicWashersList' : 'editBasicWashersList');
+      if (!container) return;
+      if (container.querySelectorAll('.basic-washer-row').length >= 3) {
+        showMasterToast('Plan Básico permite máximo 3 operarios.', 'warning');
+        return;
+      }
+      const row = document.createElement('div');
+      row.className = 'basic-washer-row';
+      row.style.cssText = 'display: grid; grid-template-columns: 1.4fr 1fr 0.85fr auto; gap: 6px; align-items: center;';
+      const wId = (preset && preset.id) ? String(preset.id) : ('w_' + Date.now() + '_' + Math.floor(Math.random() * 1000));
+      const hasHash = Boolean(preset && preset.pinHash);
+      const isActive = preset ? (preset.active !== false) : true;
+      row.dataset.washerId = wId;
+      row.dataset.hasHash = hasHash ? '1' : '0';
+      row.innerHTML = `
+        <input type="text" class="form-input bw-name" placeholder="Nombre operario" value="${esc(preset ? (preset.name || '') : '')}" style="padding: 7px 9px; font-size: 0.8rem;">
+        <input type="tel" class="form-input bw-phone" placeholder="Celular (opc.)" value="${esc(preset ? (preset.phone || '') : '')}" style="padding: 7px 9px; font-size: 0.8rem;">
+        <input type="text" class="form-input bw-pin" maxlength="4" placeholder="${hasHash ? 'Mantener PIN' : 'PIN (4 díg.)'}" value="${!hasHash && preset && preset.pin ? esc(preset.pin) : ''}" style="padding: 7px 9px; font-size: 0.8rem; font-family: var(--font-mono); text-align: center;">
+        <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.74rem; color: var(--text-muted); cursor: pointer; white-space: nowrap;">
+          <input type="checkbox" class="bw-active" ${isActive ? 'checked' : ''}> Activo
+        </label>
+      `;
+      container.appendChild(row);
+    }
+
+    function collectMasterBasicWashers(mode) {
+      const container = document.getElementById(mode === 'new' ? 'newBasicWashersList' : 'editBasicWashersList');
+      if (!container) return { ok: true, washers: [] };
+      const rows = Array.from(container.querySelectorAll('.basic-washer-row'));
+      const washers = [];
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const name = (row.querySelector('.bw-name')?.value || '').trim();
+        const phone = (row.querySelector('.bw-phone')?.value || '').trim();
+        const pin = (row.querySelector('.bw-pin')?.value || '').trim();
+        const active = Boolean(row.querySelector('.bw-active')?.checked);
+        const hasHash = row.dataset.hasHash === '1';
+        if (!name && !phone && !pin) continue;
+        if (!name) {
+          return { ok: false, error: `Operario #${i + 1}: el nombre es obligatorio.` };
+        }
+        if (pin && !/^\d{4}$/.test(pin)) {
+          return { ok: false, error: `Operario "${name}": el PIN debe tener 4 dígitos numéricos.` };
+        }
+        if (!pin && !hasHash) {
+          return { ok: false, error: `Operario "${name}": asigna un PIN inicial de 4 dígitos.` };
+        }
+        const entry = { id: row.dataset.washerId, name, phone, active };
+        if (pin) entry.pin = pin;
+        washers.push(entry);
+      }
+      return { ok: true, washers };
     }
 
     function openNewTenantModal() {
@@ -1099,6 +1185,9 @@
       document.getElementById('newTenantCajeroPin').value = '0000';
       document.getElementById('newTenantOrgId').value = '';
       document.getElementById('newTenantNote').value = '';
+      renderMasterBasicWashersList('new', [
+        { id: 'w_1', name: 'Operario 1', phone: '', pin: '1111', active: true }
+      ]);
       toggleMasterCajeroPinFields('new');
       document.getElementById('modalNewTenant').classList.add('active');
     }
@@ -1123,27 +1212,37 @@
         showMasterToast('Código de sede y nombre de autolavado son obligatorios.', 'warning');
         return;
       }
-      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
-        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
+      if (!/^\d{4}$/.test(adminPin) || (plan !== 'express' && !/^\d{4}$/.test(cajeroPin))) {
+        showMasterToast('Los PIN deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
+      }
+
+      const payload = {
+        action: 'createTenant',
+        code,
+        name,
+        city,
+        ownerPhone,
+        plan,
+        washType,
+        adminPin,
+        cajeroPin: plan === 'express' ? '0000' : cajeroPin,
+        orgId,
+        note
+      };
+      if (plan === 'express') {
+        const bw = collectMasterBasicWashers('new');
+        if (!bw.ok) {
+          showMasterToast(bw.error, 'warning');
+          return;
+        }
+        payload.washersConfig = bw.washers;
       }
 
       fetch('/api/licenses', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({
-          action: 'createTenant',
-          code,
-          name,
-          city,
-          ownerPhone,
-          plan,
-          washType,
-          adminPin,
-          cajeroPin,
-          orgId,
-          note
-        })
+        body: JSON.stringify(payload)
       })
       .then(r => r.json())
       .then(res => {
@@ -1173,6 +1272,7 @@
       document.getElementById('editTenantCajeroPin').value = t.cajeroPin || '0000';
       document.getElementById('editTenantOrgId').value = (t.orgId && t.orgId !== t.code) ? t.orgId : '';
       document.getElementById('editTenantNote').value = '';
+      renderMasterBasicWashersList('edit', Array.isArray(t.washersConfig) ? t.washersConfig : []);
       toggleMasterCajeroPinFields('edit');
       document.getElementById('modalEditTenant').classList.add('active');
     }
@@ -1195,29 +1295,39 @@
         showMasterToast('El código y el nombre del autolavado son obligatorios.', 'warning');
         return;
       }
-      if (!/^\d{4}$/.test(adminPin) || !/^\d{4}$/.test(cajeroPin)) {
-        showMasterToast('Los PIN de Administrador y Cajero deben tener exactamente 4 dígitos numéricos.', 'warning');
+      if (!/^\d{4}$/.test(adminPin) || (plan !== 'express' && !/^\d{4}$/.test(cajeroPin))) {
+        showMasterToast('Los PIN deben tener exactamente 4 dígitos numéricos.', 'warning');
         return;
+      }
+
+      const payload = {
+        action: 'editTenant',
+        code: origCode,
+        newCode,
+        name,
+        city,
+        ownerPhone,
+        plan,
+        washType,
+        status,
+        adminPin,
+        cajeroPin: plan === 'express' ? '0000' : cajeroPin,
+        orgId,
+        note
+      };
+      if (plan === 'express') {
+        const bw = collectMasterBasicWashers('edit');
+        if (!bw.ok) {
+          showMasterToast(bw.error, 'warning');
+          return;
+        }
+        payload.washersConfig = bw.washers;
       }
 
       fetch('/api/licenses', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({
-          action: 'editTenant',
-          code: origCode,
-          newCode,
-          name,
-          city,
-          ownerPhone,
-          plan,
-          washType,
-          status,
-          adminPin,
-          cajeroPin,
-          orgId,
-          note
-        })
+        body: JSON.stringify(payload)
       })
       .then(r => r.json())
       .then(res => {

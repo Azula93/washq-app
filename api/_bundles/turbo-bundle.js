@@ -551,7 +551,7 @@
 
   function exportBackupJSON() {
     const backupPayload = {
-      appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.2.0',
+      appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0',
       exportedAt: new Date().toISOString(),
       config: appState.config,
       services: appState.services,
@@ -649,81 +649,7 @@
 
       inFlight = true;
       try {
-        // 0. BOOTSTRAP INICIAL (una sola vez por equipo): subir registros locales previos a Fase 4
-        const bootstrapKey = 'sync_bootstrapped_' + tenantCode;
-        const alreadyBootstrapped = typeof idbGetSystem === 'function' ? Boolean(await idbGetSystem(bootstrapKey)) : true;
-        if (!alreadyBootstrapped) {
-          const localOrders = Array.isArray(appState.orders) ? appState.orders : [];
-          const localExpenses = Array.isArray(appState.expenses) ? appState.expenses : [];
-          const bootstrapOps = [];
-          if (localOrders.length > 0 || localExpenses.length > 0) {
-            const metaPayload = typeof extractMetaFromState === 'function'
-              ? extractMetaFromState(tenantId, appState)
-              : {
-                  tenantId,
-                  config: appState.config || {},
-                  services: appState.services || [],
-                  washers: appState.washers || [],
-                  paymentMethods: appState.paymentMethods || [],
-                  expenseCategories: appState.expenseCategories || [],
-                  roles: appState.roles || [],
-                  nextTicketNumber: Number(appState.nextTicketNumber) || 1
-                };
-            bootstrapOps.push({
-              opId: 'boot_meta',
-              entityType: 'meta',
-              entityId: tenantId,
-              payload: metaPayload,
-              deleted: false,
-              clientUpdatedAt: Number(metaPayload.updatedAt) || Date.now()
-            });
-          }
-          localOrders.forEach((o, idx) => {
-            if (!o || !o.id) return;
-            bootstrapOps.push({
-              opId: 'boot_ord_' + idx,
-              entityType: 'order',
-              entityId: o.id,
-              payload: o,
-              deleted: Boolean(o.deleted),
-              clientUpdatedAt: Number(o.updatedAt) || Number(o.completedAt) || Number(o.createdAt) || Date.now()
-            });
-          });
-          localExpenses.forEach((e, idx) => {
-            if (!e || !e.id) return;
-            bootstrapOps.push({
-              opId: 'boot_exp_' + idx,
-              entityType: 'expense',
-              entityId: e.id,
-              payload: e,
-              deleted: Boolean(e.deleted),
-              clientUpdatedAt: Number(e.updatedAt) || Number(e.date) || Date.now()
-            });
-          });
-
-          for (let i = 0; i < bootstrapOps.length; i += 100) {
-            const chunk = bootstrapOps.slice(i, i + 100);
-            const resp = await fetch('/api/sync', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-WashQ-License': token
-              },
-              body: JSON.stringify({ action: 'push', ops: chunk })
-            });
-            if (resp.status === 403 || resp.status === 401) {
-              const err = await resp.json().catch(() => ({}));
-              await handleSyncAuthFailure(err.errorCode);
-              return;
-            }
-            if (!resp.ok) throw new Error('Sync bootstrap HTTP ' + resp.status);
-          }
-          if (typeof idbSetSystem === 'function') {
-            await idbSetSystem(bootstrapKey, true);
-          }
-        }
-
-        // 1. DRENAR PUSH PRIMERO (strict push-before-pull)
+        // 1. DRENAR PUSH PRIMERO (solo mutaciones reales del usuario en sync_queue; semillas nunca entran)
         if (typeof getPendingSyncOps === 'function') {
           let pending = await getPendingSyncOps(tenantId);
           while (pending.length > 0) {

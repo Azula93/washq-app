@@ -10,13 +10,13 @@
   ],
   "headers": [
     {
-      "source": "/api/(bundle|sync)",
+      "source": "/api/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "private, no-store" }
       ]
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/).*)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
       ]

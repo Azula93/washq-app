@@ -41,6 +41,10 @@
     }
 
     function openNewServiceModal() {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede gestionar servicios.', 'error');
+        return;
+      }
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxServices: 999, name: 'WashQ' };
       const maxSvc = plan.maxServices || 999;
       if ((appState.services || []).length >= maxSvc) {
@@ -69,8 +73,22 @@
     }
 
     function openEditServiceModal(sId) {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede gestionar servicios.', 'error');
+        return;
+      }
       const service = appState.services.find(s => s.id === sId);
       if (!service) return;
+
+      const typeSel = document.getElementById('serviceTypeSelect');
+      const washType = typeof getSedeWashType === 'function' ? getSedeWashType() : 'mixto';
+      if (typeSel) {
+        Array.from(typeSel.options).forEach(opt => {
+          if (washType === 'solo_motos') opt.disabled = opt.value !== 'moto';
+          else if (washType === 'solo_carros') opt.disabled = opt.value === 'moto';
+          else opt.disabled = false;
+        });
+      }
 
       document.getElementById('serviceEditId').value = service.id;
       document.getElementById('modalServiceTitle').textContent = 'Editar Tarifa de Servicio';
@@ -85,6 +103,10 @@
     }
 
     function saveServiceConfig() {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede gestionar servicios.', 'error');
+        return;
+      }
       const editId = document.getElementById('serviceEditId').value;
       const type = document.getElementById('serviceTypeSelect').value;
       const name = document.getElementById('serviceNameInput').value.trim();
@@ -135,6 +157,10 @@
     }
 
     async function deleteService(sId) {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede gestionar servicios.', 'error');
+        return;
+      }
       const service = appState.services.find(s => s.id === sId);
       if (!service) return;
       const confirmed = await showConfirmDialog({
@@ -153,6 +179,7 @@
     }
 
     function deleteServiceFromModal() {
+      if (appState.currentRole !== 'admin') return;
       const sId = document.getElementById('serviceEditId').value;
       if (sId) {
         deleteService(sId);
@@ -195,6 +222,10 @@
     }
 
     async function promptNewPaymentMethod() {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede modificar métodos de pago.', 'error');
+        return;
+      }
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxPaymentMethods: 999, name: 'WashQ' };
       const maxPm = plan.maxPaymentMethods || 999;
       if ((appState.paymentMethods || []).length >= maxPm) {
@@ -226,6 +257,10 @@
     }
 
     async function promptEditPaymentMethod(pmId) {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede modificar métodos de pago.', 'error');
+        return;
+      }
       const pm = appState.paymentMethods.find(p => p.id === pmId);
       if (!pm) return;
       const newName = await showInputDialog({
@@ -244,6 +279,10 @@
     }
 
     async function deletePaymentMethod(pmId) {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede modificar métodos de pago.', 'error');
+        return;
+      }
       const pm = appState.paymentMethods.find(p => p.id === pmId);
       if (!pm) return;
       const confirmed = await showConfirmDialog({
@@ -346,6 +385,10 @@
     }
 
     function saveBusinessConfig() {
+      if (appState.currentRole !== 'admin') {
+        showToast('Acceso restringido: solo el administrador puede modificar la configuración del negocio.', 'error');
+        return;
+      }
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : {
         allowBusinessNameEdit: true,
         allowInactivityLock: true
@@ -399,27 +442,6 @@
       }
       showToast('Módulo de Backup cargando o no disponible sin conexión inicial.', 'warning');
       if (event && event.target) event.target.value = '';
-    }
-
-    async function resetDemoData() {
-      const confirmed = await showConfirmDialog({
-        title: '¿Restablecer datos de fábrica?',
-        message: 'Se borrarán los cambios locales y el sistema volverá a sus datos iniciales de demostración.',
-        confirmText: 'Restablecer Todo',
-        cancelText: 'Cancelar',
-        type: 'danger'
-      });
-      if (confirmed) {
-        localStorage.removeItem('washq_cali_db');
-        if (appState.tenantId) {
-          if (typeof clearTenantStorage === 'function') {
-            await clearTenantStorage(appState.tenantId);
-          } else {
-            localStorage.removeItem(getTenantStorageKey(appState.tenantId));
-          }
-        }
-        location.reload();
-      }
     }
 
     // ================= CORTE DE CAJA POR WHATSAPP AL DUEÑO =================
