@@ -70,7 +70,7 @@
       overflow-x: hidden;
       -webkit-tap-highlight-color: transparent;
       -webkit-text-size-adjust: 100%;
-      overscroll-behavior-x: none;
+      overscroll-behavior: none;
     }
 
     body {
@@ -85,11 +85,26 @@
       display: flex;
       overflow-x: hidden;
       position: relative;
-      overscroll-behavior-x: none;
+      overscroll-behavior: none;
       padding: 16px;
     }
 
-    
+    /* Interacción táctil nativa: elimina delay de 300ms y selección accidental en controles */
+    button, a, [role="button"], .role-login-card, .vtype-btn, .service-select-card, .pin-key, .keypad-btn, .time-tab, .mob-nav-btn {
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    button:active:not(:disabled),
+    .role-login-card:active,
+    .vtype-btn:active,
+    .service-select-card:active,
+    .keypad-btn:active {
+      transform: scale(0.97);
+    }
+
     /* ==========================================================================
        PANTALLA DE ACCESO POR CÓDIGO DE SEDE (AUTH SCREEN)
        ========================================================================== */
@@ -98,6 +113,7 @@
       align-items: center;
       justify-content: center;
       min-height: calc(100vh - 32px);
+      min-height: calc(100dvh - 32px);
       width: 100%;
       background: radial-gradient(circle at 50% 0%, #FFFFFF 0%, #F1F4F8 100%);
       padding: 20px;
@@ -1448,6 +1464,7 @@
       align-items: center;
       justify-content: center;
       padding: 20px;
+      overscroll-behavior: contain;
     }
 
     .modal-overlay.active { display: flex; }
@@ -1460,7 +1477,10 @@
       width: 100%;
       max-width: 580px;
       max-height: 90vh;
+      max-height: 90dvh;
       overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       padding: 28px;
       position: relative;
       animation: modalSlideUp 0.24s var(--ease-apple);
@@ -1828,11 +1848,16 @@
         overflow-x: hidden;
       }
 
+      .auth-viewport {
+        min-height: 100dvh;
+        padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(14px + env(safe-area-inset-bottom, 0px)) 14px;
+      }
+
       .dashboard-header {
         flex-direction: column;
         align-items: stretch;
         gap: 12px;
-        padding: 14px 14px 12px 14px;
+        padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 12px 14px;
         width: 100%;
         max-width: 100%;
         box-sizing: border-box;
@@ -2034,7 +2059,7 @@
 
       /* Card Top Bar & Controls */
       .card-top-bar {
-        /* flex-direction: column; */
+        flex-direction: column;
         align-items: stretch;
         gap: 10px;
       }
@@ -2061,9 +2086,10 @@
       }
 
       .modal-sheet {
-        padding: 20px 16px;
+        padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px)) 16px;
         border-radius: var(--radius-lg);
         max-width: 100% !important;
+        max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
         box-sizing: border-box;
       }
 
@@ -2143,9 +2169,9 @@
 
     @media (max-width: 640px) {
       .toast-container {
-        top: 16px;
-        right: 16px;
-        left: 16px;
+        top: calc(12px + env(safe-area-inset-top, 0px));
+        right: 12px;
+        left: 12px;
         width: auto;
         max-width: none;
       }
@@ -2394,10 +2420,6 @@
       -webkit-tap-highlight-color: transparent;
       transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
     }
-    .pin-key:hover {
-      background: #EEF2F6;
-      border-color: #CBD5E1;
-    }
     .pin-key:active {
       transform: scale(0.95);
       background: #E2E8F0;
@@ -2407,6 +2429,106 @@
       font-size: 0.98rem;
       background: #F8FAFC;
     }
-    .pin-key.action:hover {
-      color: var(--text-title);
+
+    @media (hover: hover) and (pointer: fine) {
+      .pin-key:hover {
+        background: #EEF2F6;
+        border-color: #CBD5E1;
+      }
+      .pin-key.action:hover {
+        color: var(--text-title);
+      }
+    }
+
+    /* Evitar hover pegado en pantallas táctiles */
+    @media (hover: none), (pointer: coarse) {
+      .role-login-card:hover,
+      .btn-quick-new:hover,
+      .order-card:hover,
+      .treemap-tile:hover,
+      .btn-card-action:hover,
+      .btn-card-primary:hover,
+      .btn-admin-icon:hover,
+      .service-select-card:hover {
+        transform: none;
+      }
+      .mob-nav-btn:active {
+        transform: scale(0.94);
+      }
+    }
+
+    /* ==========================================================================
+       TELÉFONOS COMPACTOS (360px - 480px) & RESILIENCIA ANTE TEXTOS LARGOS
+       ========================================================================== */
+    @media (max-width: 480px) {
+      .auth-card {
+        padding: 24px 18px;
+        border-radius: var(--radius-lg);
+      }
+
+      .auth-title {
+        font-size: 1.32rem;
+      }
+
+      .active-tenant-header-strip {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .roles-selection-grid {
+        gap: 8px;
+      }
+
+      .role-login-card {
+        padding: 12px 6px;
+        gap: 5px;
+      }
+
+      .role-card-title {
+        font-size: 0.78rem;
+      }
+
+      .role-card-desc {
+        font-size: 0.64rem;
+      }
+
+      .pin-key, .keypad-btn {
+        min-height: 50px;
+      }
+
+      .header-titles h1 {
+        font-size: 1.15rem;
+        line-height: 1.25;
+        word-break: break-word;
+      }
+
+      .order-card {
+        padding: 12px;
+      }
+
+      .order-card-footer {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .order-card-footer button,
+      .btn-card-action {
+        min-height: 38px;
+      }
+
+      .washer-card-top,
+      .payment-row {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .mob-nav-btn {
+        font-size: 0.64rem;
+        min-width: 0;
+        padding: 0 2px;
+      }
+
+      #modalServicesGrid {
+        grid-template-columns: 1fr !important;
+      }
     }

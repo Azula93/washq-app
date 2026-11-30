@@ -2,7 +2,8 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#202330">
   <title>Master Console — Kodiquett Licencias WashQ</title>
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -30,13 +31,20 @@
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html {
+      -webkit-tap-highlight-color: transparent;
+      -webkit-text-size-adjust: 100%;
+      overscroll-behavior: none;
+    }
     body {
       background: var(--bg-dark);
       color: var(--text-main);
       font-family: var(--font-sans);
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
+      overscroll-behavior: none;
     }
 
     /* HEADER */
@@ -107,18 +115,21 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: all 0.2s ease;
+      transition: background 0.16s ease, transform 0.12s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.16s ease;
       text-decoration: none;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
     }
 
     .btn-primary {
       background: var(--accent);
       color: #fff;
-    }
-    .btn-primary:hover {
-      background: #C2410C;
-      box-shadow: 0 4px 14px var(--accent-glow);
-      transform: translateY(-1px);
     }
 
     .btn-secondary {
@@ -126,8 +137,16 @@
       color: var(--text-main);
       border: 1px solid var(--border);
     }
-    .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.1);
+
+    @media (hover: hover) and (pointer: fine) {
+      .btn-primary:hover {
+        background: #C2410C;
+        box-shadow: 0 4px 14px var(--accent-glow);
+        transform: translateY(-1px);
+      }
+      .btn-secondary:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
     }
 
     /* CONTENEDOR */
@@ -412,6 +431,74 @@
       line-height: 1;
     }
     .toast-close-btn:hover { color: var(--text-main); }
+
+    @media (pointer: coarse) {
+      input, select, textarea, .form-input, .form-select, .search-input, .plan-select {
+        font-size: 16px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .master-header {
+        padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px 14px;
+        gap: 10px;
+      }
+      .header-actions {
+        width: 100%;
+      }
+      .header-actions .btn {
+        flex: 1;
+        justify-content: center;
+        min-height: 40px;
+      }
+      .container {
+        padding: 14px 12px calc(20px + env(safe-area-inset-bottom, 0px)) 12px;
+      }
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+      .stat-card {
+        padding: 12px 14px;
+      }
+      .stat-val {
+        font-size: 1.4rem;
+      }
+      .clients-card {
+        padding: 16px 12px;
+      }
+      .table-top > div:last-child {
+        width: 100%;
+      }
+      .search-input {
+        min-width: 0;
+        width: 100%;
+      }
+      .table-top .btn-primary {
+        width: 100%;
+        justify-content: center;
+        min-height: 42px;
+      }
+      .modal-overlay {
+        padding: 12px;
+        overscroll-behavior: contain;
+      }
+      .modal-sheet {
+        padding: 18px 14px calc(18px + env(safe-area-inset-bottom, 0px)) 14px;
+        max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+        overscroll-behavior: contain;
+      }
+      .basic-washer-row {
+        grid-template-columns: 1fr 1fr !important;
+      }
+      .toast-container {
+        top: calc(12px + env(safe-area-inset-top, 0px));
+        left: 12px;
+        right: 12px;
+        max-width: none;
+      }
+    }
   </style>
 </head>
 <body>
