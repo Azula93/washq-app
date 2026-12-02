@@ -2559,7 +2559,6 @@
        ========================================================================== */
     @media print {
       @page {
-        size: 58mm 130mm;
         margin: 0mm !important;
       }
       *, *::before, *::after {
@@ -2620,10 +2619,10 @@
         display: block !important;
         visibility: visible !important;
         position: static !important;
-        width: 100% !important;
-        max-width: 48mm !important;
-        margin: 0 auto !important;
-        padding: 2mm 1.2mm 3mm 1.2mm !important;
+        width: 48mm !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 1.5mm 1.2mm 3mm 1.2mm !important;
         background: #FFFFFF !important;
         color: #000000 !important;
         border: none !important;
@@ -2635,7 +2634,8 @@
         break-inside: avoid !important;
       }
       #printableTicketArea.ticket-w-80 {
-        max-width: 72mm !important;
+        width: 72mm !important;
+        max-width: 100% !important;
         font-size: 12px !important;
       }
       #printableTicketArea * {

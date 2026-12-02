@@ -144,7 +144,7 @@ function viewOrderTicket(orderId, options) {
   }
 }
 
-function syncMainDocumentPrintPageStyle(paperWidthMm, heightMm) {
+function syncMainDocumentPrintPageStyle(paperWidthMm) {
   let styleEl = document.getElementById('washqMainPrintPageStyle');
   if (!styleEl) {
     styleEl = document.createElement('style');
@@ -152,15 +152,17 @@ function syncMainDocumentPrintPageStyle(paperWidthMm, heightMm) {
     document.head.appendChild(styleEl);
   }
   const printableMm = paperWidthMm === 80 ? 72 : 48;
+  // IMPORTANTE: No fijar altura en @page { size: ... } porque en drivers POS-58 (58x3276mm)
+  // Chrome centra verticalmente el ticket a 1.6 metros del inicio y bloquea el selector de tamaño de papel.
   styleEl.textContent = `
     @media print {
       @page {
-        size: ${paperWidthMm}mm ${heightMm}mm;
         margin: 0mm !important;
       }
       #printableTicketArea {
-        width: 100% !important;
-        max-width: ${printableMm}mm !important;
+        width: ${printableMm}mm !important;
+        max-width: 100% !important;
+        margin: 0 !important;
       }
     }
   `;
@@ -175,13 +177,10 @@ function buildIsolatedTicketDocumentHtml(innerHtml, paperWidthMm) {
 <head>
   <meta charset="UTF-8">
   <title>Ticket WashQ</title>
-  <style id="washqDynamicPageSize">
+  <style>
     @page {
-      size: ${paperWidthMm}mm 130mm;
       margin: 0mm !important;
     }
-  </style>
-  <style>
     * {
       box-sizing: border-box;
       -webkit-print-color-adjust: exact !important;
@@ -190,7 +189,10 @@ function buildIsolatedTicketDocumentHtml(innerHtml, paperWidthMm) {
     html, body {
       margin: 0 !important;
       padding: 0 !important;
-      width: ${paperWidthMm}mm !important;
+      width: ${printableMm}mm !important;
+      max-width: 100% !important;
+      height: auto !important;
+      min-height: 0 !important;
       background: #FFFFFF !important;
       color: #000000 !important;
       font-family: Arial, Helvetica, 'Liberation Sans', sans-serif !important;
@@ -198,10 +200,10 @@ function buildIsolatedTicketDocumentHtml(innerHtml, paperWidthMm) {
       text-rendering: optimizeLegibility;
     }
     #thermalTicketRoot {
-      width: 100%;
-      max-width: ${printableMm}mm;
-      margin: 0 auto;
-      padding: 2mm 1.2mm 3mm 1.2mm;
+      width: ${printableMm}mm;
+      max-width: 100%;
+      margin: 0;
+      padding: 1.5mm 1.2mm 3mm 1.2mm;
       background: #FFFFFF;
       color: #000000;
       text-align: center;
@@ -308,7 +310,7 @@ function printCurrentThermalTicket() {
   // En iOS Safari, iframe.contentWindow.print() a veces imprime la ventana padre; usamos la hoja principal ya calibrada.
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
   if (isIOS) {
-    syncMainDocumentPrintPageStyle(paperWidthMm, 125);
+    syncMainDocumentPrintPageStyle(paperWidthMm);
     window.print();
     return;
   }
@@ -323,7 +325,7 @@ function printCurrentThermalTicket() {
   iframe.style.left = '-9999px';
   iframe.style.top = '0';
   iframe.style.width = paperWidthMm + 'mm';
-  iframe.style.height = '1200px';
+  iframe.style.height = '600px';
   iframe.style.border = '0';
   iframe.style.opacity = '0';
   iframe.style.pointerEvents = 'none';
@@ -336,23 +338,7 @@ function printCurrentThermalTicket() {
 
   const triggerPrint = () => {
     try {
-      const rootEl = doc.getElementById('thermalTicketRoot');
-      const rect = rootEl ? rootEl.getBoundingClientRect() : null;
-      const heightPx = rootEl ? Math.ceil(Math.max(rect ? rect.height : 0, rootEl.scrollHeight)) : 320;
-      // Conversión exacta CSS px (96 DPI) -> mm + 10mm de margen seguro para el rasgado
-      const heightMm = Math.max(70, Math.min(290, Math.ceil((heightPx * 25.4) / 96) + 10));
-
-      const dynStyle = doc.getElementById('washqDynamicPageSize');
-      if (dynStyle) {
-        dynStyle.textContent = `
-          @page {
-            size: ${paperWidthMm}mm ${heightMm}mm;
-            margin: 0mm !important;
-          }
-        `;
-      }
-      iframe.style.height = heightMm + 'mm';
-      syncMainDocumentPrintPageStyle(paperWidthMm, heightMm);
+      syncMainDocumentPrintPageStyle(paperWidthMm);
 
       let cleaned = false;
       const cleanup = () => {
@@ -370,7 +356,7 @@ function printCurrentThermalTicket() {
       iframe.contentWindow.print();
     } catch (err) {
       console.error('[WashQ POS] Error al abrir impresión aislada:', err);
-      syncMainDocumentPrintPageStyle(paperWidthMm, 125);
+      syncMainDocumentPrintPageStyle(paperWidthMm);
       window.print();
     }
   };
