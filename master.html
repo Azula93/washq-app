@@ -1030,15 +1030,29 @@
                   <option value="pro" ${safePlan === 'pro' ? 'selected' : ''}>Turbo (3 Sedes / 3 Equipos / 5 Op.)</option>
                   <option value="elite" ${safePlan === 'elite' ? 'selected' : ''}>Full (Ilimitado / 5 Equipos)</option>
                 </select>
-                <button class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.76rem;" onclick="savePlanChange('${safeCode}')">Actualizar Plan</button>
-                <button class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #38BDF8; border-color: rgba(56,189,248,0.3);" onclick="openDevicesModal('${safeCode}')" title="Ver y liberar equipos activados">Equipos (${devCount}/${maxDev})</button>
-                <button class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #EA580C; border-color: rgba(234,88,12,0.3);" onclick="openEditTenantModal('${safeCode}')" title="Editar todos los datos de este autolavado">✏️ Editar</button>
+                <button type="button" class="btn btn-secondary" style="padding: 5px 8px; font-size: 0.76rem;" data-master-action="savePlan" data-code="${safeCode}">Actualizar Plan</button>
+                <button type="button" class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #38BDF8; border-color: rgba(56,189,248,0.3);" data-master-action="openDevices" data-code="${safeCode}" title="Ver y liberar equipos activados">Equipos (${devCount}/${maxDev})</button>
+                <button type="button" class="btn btn-secondary" style="padding: 5px 9px; font-size: 0.76rem; color: #EA580C; border-color: rgba(234,88,12,0.3);" data-master-action="openEdit" data-code="${safeCode}" title="Editar todos los datos de este autolavado">✏️ Editar</button>
               </div>
             </td>
             <td style="font-size: 0.74rem; color: var(--text-muted); line-height: 1.4;">${historyText}</td>
           </tr>
         `;
       }).join('');
+
+      if (!tbody.dataset.actionsBound) {
+        tbody.dataset.actionsBound = '1';
+        tbody.addEventListener('click', (ev) => {
+          const btn = ev.target.closest('button[data-master-action]');
+          if (!btn) return;
+          const action = btn.dataset.masterAction;
+          const tenantCode = btn.dataset.code || '';
+          if (!tenantCode) return;
+          if (action === 'savePlan') savePlanChange(tenantCode);
+          else if (action === 'openDevices') openDevicesModal(tenantCode);
+          else if (action === 'openEdit') openEditTenantModal(tenantCode);
+        });
+      }
     }
 
     function openDevicesModal(code) {
@@ -1065,19 +1079,34 @@
           container.innerHTML = '<div style="color: var(--text-muted); font-size: 0.82rem; padding: 10px 0;">Ningún dispositivo activado todavía para esta sede.</div>';
           return;
         }
-        container.innerHTML = list.map(d => {
+        container.innerHTML = '';
+        list.forEach(d => {
           const actDate = d.activatedAt ? new Date(d.activatedAt).toLocaleString('es-CO') : '';
-          return `
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border);">
-              <div>
-                <div style="font-weight: 700; font-size: 0.84rem;">${esc(d.deviceLabel || 'Dispositivo')}</div>
-                <div style="font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono);">${esc(d.deviceId)}</div>
-                <div style="font-size: 0.7rem; color: var(--text-muted);">Activado: ${esc(actDate)}</div>
-              </div>
-              <button class="btn btn-secondary" style="padding: 5px 10px; font-size: 0.75rem; color: #EF4444; border-color: rgba(239,68,68,0.35);" onclick="revokeTenantDevice('${esc(code)}', '${esc(d.deviceId)}')">Liberar</button>
-            </div>
-          `;
-        }).join('');
+          const row = document.createElement('div');
+          row.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border);';
+
+          const info = document.createElement('div');
+          const lblEl = document.createElement('div');
+          lblEl.style.cssText = 'font-weight: 700; font-size: 0.84rem;';
+          lblEl.textContent = d.deviceLabel || 'Dispositivo';
+          const idEl = document.createElement('div');
+          idEl.style.cssText = 'font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono);';
+          idEl.textContent = d.deviceId || '';
+          const dateEl = document.createElement('div');
+          dateEl.style.cssText = 'font-size: 0.7rem; color: var(--text-muted);';
+          dateEl.textContent = 'Activado: ' + actDate;
+          info.append(lblEl, idEl, dateEl);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-secondary';
+          btn.style.cssText = 'padding: 5px 10px; font-size: 0.75rem; color: #EF4444; border-color: rgba(239,68,68,0.35);';
+          btn.textContent = 'Liberar';
+          btn.addEventListener('click', () => revokeTenantDevice(code, d.deviceId));
+
+          row.append(info, btn);
+          container.appendChild(row);
+        });
       });
     }
 

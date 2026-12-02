@@ -13,6 +13,17 @@ const { PLAN_RANK, verifyLicenseToken } = require('./_crypto');
 
 const LOCAL_LICENSES_FILE = path.join(process.cwd(), 'data', 'licenses.json');
 const LOCAL_SYNC_FILE = path.join(process.cwd(), 'data', 'sync_store.json');
+const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000; // 5 min tolerancia reloj cliente (anti-envenenamiento LWW)
+const SAFE_ENTITY_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isSafeEntityId(id) {
+  return typeof id === 'string' && SAFE_ENTITY_ID_RE.test(id) && !FORBIDDEN_KEYS.has(id);
+}
+
+function escapePostgrestQuotedValue(val) {
+  return String(val).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
 
 function getAllowedCorsOrigin(req) {
   const origin = req.headers.origin;
@@ -28,12 +39,17 @@ function getAllowedCorsOrigin(req) {
 }
 
 function toIsoTs(val) {
-  if (typeof val === 'number' && Number.isFinite(val)) return new Date(val).toISOString();
-  if (typeof val === 'string' && val.trim()) {
-    const d = new Date(val);
-    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  const maxAllowedMs = Date.now() + MAX_FUTURE_SKEW_MS;
+  let ms = NaN;
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    ms = val;
+  } else if (typeof val === 'string' && val.trim()) {
+    ms = Date.parse(val);
   }
-  return new Date().toISOString();
+  if (!Number.isFinite(ms)) {
+    return new Date().toISOString();
+  }
+  return new Date(Math.min(ms, maxAllowedMs)).toISOString();
 }
 
 function toEpochMs(val) {
@@ -44,14 +60,19 @@ function toEpochMs(val) {
 
 function parseCursor(since) {
   const raw = typeof since === 'string' ? since.trim() : '';
-  if (!raw) return { ts: '', tsMs: -1, id: '' };
+  if (!raw) return { ts: '', tsMs: -1, id: '', invalid: false };
   const sep = raw.indexOf('|');
-  if (sep !== -1) {
-    const ts = raw.slice(0, sep).trim();
-    const id = raw.slice(sep + 1).trim();
-    return { ts, tsMs: toEpochMs(ts), id };
+  const rawTs = sep !== -1 ? raw.slice(0, sep).trim() : raw;
+  const rawId = sep !== -1 ? raw.slice(sep + 1).trim() : '';
+
+  const tsMs = Date.parse(rawTs);
+  if (!Number.isFinite(tsMs)) {
+    return { ts: '', tsMs: -1, id: '', invalid: true };
   }
-  return { ts: raw, tsMs: toEpochMs(raw), id: '' };
+  if (rawId && !isSafeEntityId(rawId)) {
+    return { ts: '', tsMs: -1, id: '', invalid: true };
+  }
+  return { ts: new Date(tsMs).toISOString(), tsMs, id: rawId, invalid: false };
 }
 
 function formatCursor(ts, id) {
@@ -88,6 +109,9 @@ function saveLocalSyncStore(store) {
 async function verifySyncEligibility(payload) {
   const code = String(payload.code || '').toUpperCase();
   const deviceId = String(payload.deviceId || '').trim();
+  if (!deviceId) {
+    return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Token sin identificador de dispositivo válido.' };
+  }
   const cfg = getSupabaseConfig();
 
   if (cfg) {
@@ -103,15 +127,13 @@ async function verifySyncEligibility(payload) {
     if ((PLAN_RANK[tenant.plan] || 0) < PLAN_RANK.pro) {
       return { ok: false, status: 403, errorCode: 'PLAN_INSUFFICIENT', error: 'La sincronización en vivo requiere Plan Turbo o Full.' };
     }
-    if (deviceId) {
-      const devRows = await supabaseFetch(
-        cfg,
-        'washq_devices',
-        `?tenant_code=eq.${encodeURIComponent(code)}&device_id=eq.${encodeURIComponent(deviceId)}&select=device_id&limit=1`
-      );
-      if (!Array.isArray(devRows) || devRows.length === 0) {
-        return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este dispositivo fue liberado desde la Consola Master.' };
-      }
+    const devRows = await supabaseFetch(
+      cfg,
+      'washq_devices',
+      `?tenant_code=eq.${encodeURIComponent(code)}&device_id=eq.${encodeURIComponent(deviceId)}&select=device_id&limit=1`
+    );
+    if (!Array.isArray(devRows) || devRows.length === 0) {
+      return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este dispositivo fue liberado desde la Consola Master.' };
     }
     return { ok: true, cfg };
   }
@@ -127,16 +149,18 @@ async function verifySyncEligibility(payload) {
       if ((PLAN_RANK[tenant.plan] || 0) < PLAN_RANK.pro) {
         return { ok: false, status: 403, errorCode: 'PLAN_INSUFFICIENT', error: 'La sincronización en vivo requiere Plan Turbo o Full.' };
       }
-      if (deviceId) {
-        const devs = (db.devices || {})[code] || [];
-        if (!devs.some(d => d.deviceId === deviceId)) {
-          return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este dispositivo fue liberado desde la Consola Master.' };
-        }
+      const devs = (db.devices || {})[code] || [];
+      if (!devs.some(d => d.deviceId === deviceId)) {
+        return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este dispositivo fue liberado desde la Consola Master.' };
       }
+      return { ok: true, cfg: null };
     }
-  } catch (e) {}
+  } catch (e) {
+    console.error('[Sync API] Error leyendo registro local:', e);
+    return { ok: false, status: 500, errorCode: 'STORE_ERROR', error: 'Error verificando estado de licencia.' };
+  }
 
-  return { ok: true, cfg: null };
+  return { ok: false, status: 403, errorCode: 'TENANT_INACTIVE', error: 'Sede no encontrada en registro local.' };
 }
 
 function deduplicatePushOps(ops, tenantCode) {
@@ -151,7 +175,7 @@ function deduplicatePushOps(ops, tenantCode) {
     if (op.opId !== undefined) ackIds.push(op.opId);
 
     const entityType = String(op.entityType);
-    const entityId = String(op.entityId || tenantCode);
+    const entityId = String(op.entityId || tenantCode).trim();
     const incomingIso = toIsoTs(op.clientUpdatedAt);
     const incomingMs = toEpochMs(incomingIso);
     const isDeleted = Boolean(op.deleted);
@@ -161,9 +185,11 @@ function deduplicatePushOps(ops, tenantCode) {
     if (entityType === 'meta') {
       if (!latestMeta || incomingMs >= latestMeta.incomingMs) latestMeta = entry;
     } else if (entityType === 'order') {
+      if (!isSafeEntityId(entityId)) continue;
       const prev = orderMap.get(entityId);
       if (!prev || incomingMs >= prev.incomingMs) orderMap.set(entityId, entry);
     } else if (entityType === 'expense') {
+      if (!isSafeEntityId(entityId)) continue;
       const prev = expenseMap.get(entityId);
       if (!prev || incomingMs >= prev.incomingMs) expenseMap.set(entityId, entry);
     }
@@ -179,7 +205,7 @@ async function batchUpsertSupabaseEntity(cfg, table, tenantCode, entries, baseNo
   const existingMap = new Map();
   for (let i = 0; i < entries.length; i += 50) {
     const chunk = entries.slice(i, i + 50);
-    const idList = chunk.map(e => `"${String(e.entityId).replace(/"/g, '\\"')}"`).join(',');
+    const idList = chunk.map(e => `"${escapePostgrestQuotedValue(e.entityId)}"`).join(',');
     const rows = await supabaseFetch(
       cfg,
       table,
@@ -267,7 +293,9 @@ function handlePushLocal(tenantCode, ops) {
   }
 
   orders.forEach(e => {
-    const existing = store.orders[tenantCode][e.entityId];
+    const existing = Object.prototype.hasOwnProperty.call(store.orders[tenantCode], e.entityId)
+      ? store.orders[tenantCode][e.entityId]
+      : null;
     if (!existing || e.incomingMs >= toEpochMs(existing.client_updated_at)) {
       store.orders[tenantCode][e.entityId] = {
         tenant_code: tenantCode,
@@ -281,7 +309,9 @@ function handlePushLocal(tenantCode, ops) {
   });
 
   expenses.forEach(e => {
-    const existing = store.expenses[tenantCode][e.entityId];
+    const existing = Object.prototype.hasOwnProperty.call(store.expenses[tenantCode], e.entityId)
+      ? store.expenses[tenantCode][e.entityId]
+      : null;
     if (!existing || e.incomingMs >= toEpochMs(existing.client_updated_at)) {
       store.expenses[tenantCode][e.entityId] = {
         tenant_code: tenantCode,
@@ -480,6 +510,9 @@ module.exports = async function handler(req, res) {
     }
 
     const since = typeof body.since === 'string' && body.since.trim() ? body.since.trim() : '';
+    if (since && parseCursor(since).invalid) {
+      return res.status(400).json({ ok: false, errorCode: 'INVALID_CURSOR', error: 'Cursor de sincronización inválido.' });
+    }
     const limit = Math.min(500, Math.max(1, Number(body.limit) || 500));
     const metaOnly = Boolean(body.metaOnly);
     const result = check.cfg
@@ -487,6 +520,7 @@ module.exports = async function handler(req, res) {
       : handlePullLocal(tenantCode, since, limit, metaOnly);
     return res.status(200).json(result);
   } catch (err) {
-    return res.status(500).json({ ok: false, error: err.message || 'Error en sincronización.' });
+    console.error('[Sync API] Error:', err);
+    return res.status(500).json({ ok: false, error: 'Error interno en sincronización.' });
   }
 };

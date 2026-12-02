@@ -119,8 +119,8 @@
             ` : ''}
             <span class="card-meta-type">${escapeHtml(order.vehicleType)}</span>
             ${!isOperario ? `
-              <button class="btn-admin-icon" title="Editar orden" onclick="openEditOrderModal('${escapeHtml(order.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
-              <button class="btn-admin-icon danger" title="Eliminar orden" onclick="deleteOrderById('${escapeHtml(order.id)}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+              <button type="button" class="btn-admin-icon btn-order-edit" title="Editar orden"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+              <button type="button" class="btn-admin-icon danger btn-order-del" title="Eliminar orden"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
             ` : ''}
           </div>
         </div>
@@ -139,6 +139,18 @@
           ${getActionButtonsForOrder(order)}
         </div>
       `;
+      const editBtn = card.querySelector('.btn-order-edit');
+      if (editBtn) editBtn.addEventListener('click', () => openEditOrderModal(order.id));
+      const delBtn = card.querySelector('.btn-order-del');
+      if (delBtn) delBtn.addEventListener('click', () => deleteOrderById(order.id));
+      const actionBtn = card.querySelector('[data-order-action]');
+      if (actionBtn) {
+        const act = actionBtn.dataset.orderAction;
+        if (act === 'lavando') actionBtn.addEventListener('click', () => advanceOrderStatus(order.id, 'lavando'));
+        else if (act === 'listo') actionBtn.addEventListener('click', () => advanceOrderStatus(order.id, 'listo'));
+        else if (act === 'checkout') actionBtn.addEventListener('click', () => openCheckoutModal(order.id));
+        else if (act === 'ticket') actionBtn.addEventListener('click', () => viewOrderTicket(order.id));
+      }
       return card;
     }
 
@@ -146,20 +158,20 @@
       const isOperario = appState.currentRole === 'operario' || appState.currentRole === 'lavador';
 
       if (order.status === 'espera') {
-        return `<button class="btn-card-action btn-card-primary" onclick="advanceOrderStatus('${order.id}', 'lavando')"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 4px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>Iniciar Lavado</button>`;
+        return `<button type="button" class="btn-card-action btn-card-primary" data-order-action="lavando"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 4px;"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>Iniciar Lavado</button>`;
       } else if (order.status === 'lavando') {
-        return `<button class="btn-card-action btn-card-primary" onclick="advanceOrderStatus('${order.id}', 'listo')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><polyline points="20 6 9 17 4 12"></polyline></svg>Marcar como Listo</button>`;
+        return `<button type="button" class="btn-card-action btn-card-primary" data-order-action="listo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><polyline points="20 6 9 17 4 12"></polyline></svg>Marcar como Listo</button>`;
       } else if (order.status === 'listo') {
         if (isOperario) {
-          return `<button class="btn-card-action" style="cursor:default; opacity:0.8;">Esperando Entrega</button>`;
+          return `<button type="button" class="btn-card-action" style="cursor:default; opacity:0.8;">Esperando Entrega</button>`;
         }
         return `
-          ${order.phone ? `<a href="${getWhatsAppLink(order)}" target="_blank" class="btn-card-action btn-whatsapp-action"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>Avisar WhatsApp</a>` : ''}
-          <button class="btn-card-action btn-card-primary" onclick="openCheckoutModal('${order.id}')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>Cobrar y Entregar</button>
+          ${order.phone ? `<a href="${getWhatsAppLink(order)}" target="_blank" rel="noopener noreferrer" class="btn-card-action btn-whatsapp-action"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>Avisar WhatsApp</a>` : ''}
+          <button type="button" class="btn-card-action btn-card-primary" data-order-action="checkout"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>Cobrar y Entregar</button>
         `;
       } else {
         if (isOperario) return '';
-        return `<button class="btn-card-action" onclick="viewOrderTicket('${order.id}')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 5px;"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>Ver Ticket</button>`;
+        return `<button type="button" class="btn-card-action" data-order-action="ticket"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 5px;"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>Ver Ticket</button>`;
       }
     }
 

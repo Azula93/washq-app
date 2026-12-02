@@ -27,6 +27,9 @@ function getAllowedCorsOrigin(req) {
 async function verifyActiveTenantAndDevice(payload) {
   const code = String(payload.code || '').toUpperCase();
   const deviceId = String(payload.deviceId || '').trim();
+  if (!deviceId) {
+    return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Token sin identificador de dispositivo válido.' };
+  }
   const cfg = getSupabaseConfig();
 
   if (cfg) {
@@ -39,15 +42,13 @@ async function verifyActiveTenantAndDevice(payload) {
     if (!tenant || tenant.status !== 'active') {
       return { ok: false, status: 403, errorCode: 'TENANT_INACTIVE', error: 'Sede inactiva o no encontrada.' };
     }
-    if (deviceId) {
-      const devRows = await supabaseFetch(
-        cfg,
-        'washq_devices',
-        `?tenant_code=eq.${encodeURIComponent(code)}&device_id=eq.${encodeURIComponent(deviceId)}&select=device_id&limit=1`
-      );
-      if (!Array.isArray(devRows) || devRows.length === 0) {
-        return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este equipo fue liberado desde la Consola Master.' };
-      }
+    const devRows = await supabaseFetch(
+      cfg,
+      'washq_devices',
+      `?tenant_code=eq.${encodeURIComponent(code)}&device_id=eq.${encodeURIComponent(deviceId)}&select=device_id&limit=1`
+    );
+    if (!Array.isArray(devRows) || devRows.length === 0) {
+      return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este equipo fue liberado desde la Consola Master.' };
     }
     return { ok: true, currentPlan: tenant.plan || 'express' };
   }
@@ -61,17 +62,18 @@ async function verifyActiveTenantAndDevice(payload) {
       if (!tenant || tenant.status !== 'active') {
         return { ok: false, status: 403, errorCode: 'TENANT_INACTIVE', error: 'Sede inactiva o no encontrada.' };
       }
-      if (deviceId) {
-        const devs = (db.devices || {})[code] || [];
-        if (!devs.some(d => d.deviceId === deviceId)) {
-          return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este equipo fue liberado desde la Consola Master.' };
-        }
+      const devs = (db.devices || {})[code] || [];
+      if (!devs.some(d => d.deviceId === deviceId)) {
+        return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este equipo fue liberado desde la Consola Master.' };
       }
       return { ok: true, currentPlan: tenant.plan || 'express' };
     }
-  } catch (e) {}
+  } catch (e) {
+    console.error('[Bundle API] Error leyendo registro local:', e);
+    return { ok: false, status: 500, errorCode: 'STORE_ERROR', error: 'Error verificando estado de licencia.' };
+  }
 
-  return { ok: true, currentPlan: payload.plan || 'express' };
+  return { ok: false, status: 403, errorCode: 'TENANT_INACTIVE', error: 'Sede no encontrada en registro local.' };
 }
 
 function readBundleSource(tier) {
@@ -151,6 +153,7 @@ module.exports = async function handler(req, res) {
     }
     return res.end(jsSource);
   } catch (err) {
-    return res.status(500).json({ ok: false, error: err.message || 'Error entregando módulo.' });
+    console.error('[Bundle API] Error:', err);
+    return res.status(500).json({ ok: false, error: 'Error interno entregando módulo.' });
   }
 };

@@ -134,30 +134,48 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.ok, true);
 
-    // 2. GET público NO expone PINs en texto plano
+    // 2. GET público NO expone PINs ni hashes de PIN (F2-02)
     r = makeRes();
     await licensesHandler({ method: 'GET', headers: {}, query: { tenant: code } }, r);
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.adminPin, undefined);
     assert.equal(r.out.body.cajeroPin, undefined);
-    assert.equal(r.out.body.adminPinHash, cryptoMod.hashPin(code, '5678'));
+    assert.equal(r.out.body.adminPinHash, undefined);
+    assert.equal(r.out.body.cajeroPinHash, undefined);
     assert.equal(r.out.body.maxDevices, 2);
 
-    // 3. Activar dispositivo 1 y 2 -> 200
+    // 2B. activateDevice sin adminPin -> 401 ADMIN_PIN_REQUIRED; con PIN errado -> 403 INVALID_ADMIN_PIN (F2-01)
     r = makeRes();
     await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000001', deviceLabel: 'PC Caja' } }, r);
+    assert.equal(r.out.statusCode, 401);
+    assert.equal(r.out.body.errorCode, 'ADMIN_PIN_REQUIRED');
+
+    r = makeRes();
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000001', deviceLabel: 'PC Caja', adminPin: '0000' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'INVALID_ADMIN_PIN');
+
+    // 3. Activar dispositivo 1 y 2 con adminPin válido -> 200 (ahora sí incluye adminPinHash)
+    r = makeRes();
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000001', deviceLabel: 'PC Caja', adminPin: '5678' } }, r);
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.ok, true);
+    assert.equal(r.out.body.adminPinHash, cryptoMod.hashPin(code, '5678'));
     const token1 = r.out.body.signedToken;
     assert.equal(cryptoMod.verifyLicenseToken(token1).valid, true);
 
+    // 3B. Re-sync de dispositivo ya registrado usando X-WashQ-License (sin pedir PIN de nuevo) -> 200
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000002', deviceLabel: 'Celular Admin' } }, r);
+    await licensesHandler({ method: 'POST', headers: { 'x-washq-license': token1 }, body: { action: 'activateDevice', code, deviceId: 'dev_000001', deviceLabel: 'PC Caja' } }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000002', deviceLabel: 'Celular Admin', adminPin: '5678' } }, r);
     assert.equal(r.out.statusCode, 200);
 
     // 4. Activar dispositivo 3 -> 403 MAX_DEVICES_REACHED
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000003', deviceLabel: 'Tercer Equipo' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000003', deviceLabel: 'Tercer Equipo', adminPin: '5678' } }, r);
     assert.equal(r.out.statusCode, 403);
     assert.equal(r.out.body.errorCode, 'MAX_DEVICES_REACHED');
 
@@ -171,12 +189,18 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000003', deviceLabel: 'Tercer Equipo' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000003', deviceLabel: 'Tercer Equipo', adminPin: '5678' } }, r);
     assert.equal(r.out.statusCode, 200);
+    const token3 = r.out.body.signedToken;
 
-    // 6. listOrgTenants con token válido -> 200; con token inválido -> 401
+    // 6. listOrgTenants con token revocado -> 403 DEVICE_REVOKED; con token activo -> 200; con token inválido -> 401 (F2-05)
     r = makeRes();
     await licensesHandler({ method: 'GET', headers: { 'x-washq-license': token1 }, query: { action: 'listOrgTenants' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'DEVICE_REVOKED');
+
+    r = makeRes();
+    await licensesHandler({ method: 'GET', headers: { 'x-washq-license': token3 }, query: { action: 'listOrgTenants' } }, r);
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.tenants.length, 1);
 
@@ -214,7 +238,7 @@ test('GET /api/bundle gating: Básico 403, Turbo 200 pro / 403 elite, Full 200 a
 
     const activate = async (code, deviceId) => {
       const r = makeRes();
-      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId, deviceLabel: 'Test' } }, r);
+      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId, deviceLabel: 'Test', adminPin: '1234' } }, r);
       assert.equal(r.out.statusCode, 200);
       return r.out.body.signedToken;
     };
@@ -302,7 +326,7 @@ test('POST /api/sync: Básico 403, Turbo push/pull LWW, soft-delete propagation,
 
     const activate = async (code, deviceId) => {
       const r = makeRes();
-      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId, deviceLabel: 'SyncTest' } }, r);
+      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId, deviceLabel: 'SyncTest', adminPin: '1234' } }, r);
       assert.equal(r.out.statusCode, 200);
       return r.out.body.signedToken;
     };
@@ -400,22 +424,22 @@ test('Device quotas: Turbo (max 3) and Full (max 5) enforce MAX_DEVICES_REACHED'
     // Turbo: 3 dispositivos OK, 4to -> 403 MAX_DEVICES_REACHED
     for (let i = 1; i <= 3; i++) {
       const r = makeRes();
-      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cTurbo, deviceId: `dev_t_${i}`, deviceLabel: `T${i}` } }, r);
+      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cTurbo, deviceId: `dev_t_${i}`, deviceLabel: `T${i}`, adminPin: '1234' } }, r);
       assert.equal(r.out.statusCode, 200);
     }
     let r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cTurbo, deviceId: 'dev_t_4', deviceLabel: 'T4' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cTurbo, deviceId: 'dev_t_4', deviceLabel: 'T4', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 403);
     assert.equal(r.out.body.errorCode, 'MAX_DEVICES_REACHED');
 
     // Full: 5 dispositivos OK, 6to -> 403 MAX_DEVICES_REACHED
     for (let i = 1; i <= 5; i++) {
       const rf = makeRes();
-      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cFull, deviceId: `dev_f_${i}`, deviceLabel: `F${i}` } }, rf);
+      await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cFull, deviceId: `dev_f_${i}`, deviceLabel: `F${i}`, adminPin: '1234' } }, rf);
       assert.equal(rf.out.statusCode, 200);
     }
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cFull, deviceId: 'dev_f_6', deviceLabel: 'F6' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: cFull, deviceId: 'dev_f_6', deviceLabel: 'F6', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 403);
     assert.equal(r.out.body.errorCode, 'MAX_DEVICES_REACHED');
   } finally {
@@ -440,7 +464,7 @@ test('Live downgrade elite -> express immediately blocks /api/bundle and /api/sy
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_dg1', deviceLabel: 'PC' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_dg1', deviceLabel: 'PC', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 200);
     const oldEliteToken = r.out.body.signedToken;
 
@@ -485,7 +509,7 @@ test('Inactive tenant returns 403 on activateDevice, /api/bundle, and /api/sync'
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_in1', deviceLabel: 'PC' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_in1', deviceLabel: 'PC', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 200);
     const token = r.out.body.signedToken;
 
@@ -499,7 +523,7 @@ test('Inactive tenant returns 403 on activateDevice, /api/bundle, and /api/sync'
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_in2', deviceLabel: 'PC2' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_in2', deviceLabel: 'PC2', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 403);
 
     r = makeRes();
@@ -544,7 +568,7 @@ test('editTenant newCode lock (409 CODE_LOCKED_AFTER_ACTIVATION) and orgId cap (
 
     // 2. Activar un dispositivo y reintentar cambio de código -> 409 CODE_LOCKED_AFTER_ACTIVATION
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: renameNew, deviceId: 'dev_lock1', deviceLabel: 'PC' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: renameNew, deviceId: 'dev_lock1', deviceLabel: 'PC', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
@@ -599,7 +623,7 @@ test('/api/sync keyset cursor pagination (505 orders + 2 expenses), push dedup, 
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_pg1', deviceLabel: 'PC' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_pg1', deviceLabel: 'PC', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 200);
     const token = r.out.body.signedToken;
 
@@ -750,8 +774,9 @@ test('Static parity (DEFAULT_SERVICES, vercel.json) & Básico washers_config pin
 
     // 6. activateDevice SÍ incluye washers con pinHash y sin pin plano
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_bw1', deviceLabel: 'PC' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_bw1', deviceLabel: 'PC', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 200);
+    const bwToken = r.out.body.signedToken;
     assert.equal(r.out.body.washers.length, 2);
     assert.equal(r.out.body.washers[0].pin, undefined);
     assert.equal(r.out.body.washers[0].pinHash, cryptoMod.hashPin(code, 'w1:1111'));
@@ -774,7 +799,7 @@ test('Static parity (DEFAULT_SERVICES, vercel.json) & Básico washers_config pin
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_bw1', deviceLabel: 'PC' } }, r);
+    await licensesHandler({ method: 'POST', headers: { 'x-washq-license': bwToken }, body: { action: 'activateDevice', code, deviceId: 'dev_bw1', deviceLabel: 'PC' } }, r);
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.washers[0].name, 'Juan Editado');
     assert.equal(r.out.body.washers[0].pinHash, cryptoMod.hashPin(code, 'w1:1111'));
@@ -803,6 +828,166 @@ test('servidor_local.js on ephemeral port blocks /api/_* and serves /api/license
     const body = await resHealth.json();
     assert.equal(body.ok, true);
     assert.equal(body.found, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('F2 Security Hardening: PostgREST cursor injection, LWW future clock clamp, prototype keys, and missing deviceId fail-closed', async () => {
+  const dataFile = path.join(process.cwd(), 'data', 'licenses.json');
+  const syncFile = path.join(process.cwd(), 'data', 'sync_store.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const prevDataContent = hadDataFile ? fs.readFileSync(dataFile, 'utf8') : null;
+  const hadSyncFile = fs.existsSync(syncFile);
+  const prevSyncContent = hadSyncFile ? fs.readFileSync(syncFile, 'utf8') : null;
+  const code = 'SEC-' + Date.now();
+
+  try {
+    let r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'createTenant', code, name: 'Sec Test', city: 'Cali', plan: 'pro', adminPin: '4321' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: {},
+      body: { action: 'activateDevice', code, deviceId: 'dev_sec1', deviceLabel: 'PC', adminPin: '4321' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    const token = r.out.body.signedToken;
+
+    // 1. Cursor con inyección PostgREST -> 400 INVALID_CURSOR (F2-03)
+    r = makeRes();
+    await syncHandler({
+      method: 'POST',
+      headers: { 'x-washq-license': token },
+      body: { action: 'pull', since: '2026-01-01T00:00:00.000Z|a),tenant_code.neq.X' }
+    }, r);
+    assert.equal(r.out.statusCode, 400);
+    assert.equal(r.out.body.errorCode, 'INVALID_CURSOR');
+
+    // 2. Push con entityId __proto__ o con caracteres PostgREST debe ser ignorado + timestamp año 2099 debe acotarse (F2-03 & F2-04)
+    r = makeRes();
+    await syncHandler({
+      method: 'POST',
+      headers: { 'x-washq-license': token },
+      body: {
+        action: 'push',
+        ops: [
+          { opId: 1, entityType: 'order', entityId: '__proto__', payload: { polluted: true }, clientUpdatedAt: Date.now() },
+          { opId: 2, entityType: 'order', entityId: 'ord_1"),id.neq.x', payload: { bad: true }, clientUpdatedAt: Date.now() },
+          { opId: 3, entityType: 'order', entityId: 'ord_future', payload: { id: 'ord_future', plate: 'FUT-999' }, clientUpdatedAt: '2099-01-01T00:00:00.000Z' }
+        ]
+      }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await syncHandler({ method: 'POST', headers: { 'x-washq-license': token }, body: { action: 'pull', since: '' } }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.orders.length, 1);
+    assert.equal(r.out.body.orders[0].id, 'ord_future');
+    assert.ok(Date.parse(r.out.body.orders[0].client_updated_at) <= Date.now() + 6 * 60 * 1000, 'client_updated_at futuro debe acotarse');
+
+    // 3. Token firmado sin deviceId debe fallar cerrado con 403 DEVICE_REVOKED en /api/bundle y /api/sync (F2-05)
+    const tokenNoDevice = cryptoMod.signLicensePayload({
+      v: 1,
+      code,
+      orgId: code,
+      plan: 'pro',
+      washType: 'mixto',
+      name: 'Sec Test',
+      maxDevices: 3,
+      maxTenants: 3,
+      seq: 1,
+      issuedAt: new Date().toISOString()
+    });
+    r = makeRes();
+    await bundleHandler({ method: 'GET', headers: { 'x-washq-license': tokenNoDevice }, query: { tier: 'pro' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'DEVICE_REVOKED');
+
+    r = makeRes();
+    await syncHandler({ method: 'POST', headers: { 'x-washq-license': tokenNoDevice }, body: { action: 'pull', since: '' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'DEVICE_REVOKED');
+  } finally {
+    if (hadDataFile && prevDataContent !== null) fs.writeFileSync(dataFile, prevDataContent, 'utf8');
+    else if (!hadDataFile && fs.existsSync(dataFile)) fs.unlinkSync(dataFile);
+    if (hadSyncFile && prevSyncContent !== null) fs.writeFileSync(syncFile, prevSyncContent, 'utf8');
+    else if (!hadSyncFile && fs.existsSync(syncFile)) fs.unlinkSync(syncFile);
+  }
+});
+
+test('F3 Security Hardening: deviceId/code allowlist, no inline onclick XSS, Excel sanitizer, SW origin/master exclusion, and servidor_local.js hardening', async () => {
+  // 1. F3-01: activateDevice rechaza deviceId con payload XSS y createTenant rechaza code con caracteres inválidos
+  let r = makeRes();
+  await licensesHandler({
+    method: 'POST',
+    headers: {},
+    body: { action: 'activateDevice', code: 'CALI-01', deviceId: "dev1',alert(1)//", deviceLabel: 'PC', adminPin: '1234' }
+  }, r);
+  assert.equal(r.out.statusCode, 400);
+  assert.equal(r.out.body.errorCode, 'INVALID_REQUEST');
+
+  r = makeRes();
+  await licensesHandler({
+    method: 'POST',
+    headers: { authorization: 'Bearer test-master-key' },
+    body: { action: 'createTenant', code: "BAD'CODE", name: 'Bad', city: 'Cali', plan: 'pro' }
+  }, r);
+  assert.equal(r.out.statusCode, 400);
+
+  // 2. F3-01 & F3-02: Sin manejadores onclick interpolados con ${...} en master.html ni vistas cliente
+  const uiFiles = [
+    'master.html',
+    'js/views/patio.js',
+    'js/views/caja.js',
+    'js/views/historial.js',
+    'js/views/comisiones.js',
+    'js/views/settings.js',
+    'js/state.js'
+  ];
+  for (const rel of uiFiles) {
+    const src = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+    assert.equal(/onclick="[^"]*\$\{/.test(src), false, `${rel} no debe interpolar expresiones dentro de onclick="..."`);
+  }
+
+  // 3. F3-03 & F3-04: Sanitizador de fórmulas en turbo-bundle.js y exclusión /master + same-origin en sw.js
+  const turboSrc = fs.readFileSync(path.join(process.cwd(), 'api/_bundles/turbo-bundle.js'), 'utf8');
+  assert.ok(turboSrc.includes('function sanitizeSpreadsheetCell('), 'turbo-bundle.js debe incluir sanitizeSpreadsheetCell');
+  assert.ok(turboSrc.includes('function escapeCsvCell('), 'turbo-bundle.js debe incluir escapeCsvCell');
+
+  const swSrc = fs.readFileSync(path.join(process.cwd(), 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('url.origin !== self.location.origin'), 'sw.js debe restringir caché a mismo origen');
+  assert.ok(swSrc.includes('/^\\/master(\\.html)?(\\/|$)/i'), 'sw.js debe excluir /master y /master.html');
+
+  // 4. F3-05: servidor_local.js bloquea archivos internos, bloquea master.html tras proxy/túnel y emite cabeceras de seguridad
+  process.env.PORT = '0';
+  process.env.WASHQ_NO_OPEN = '1';
+  const { server } = require('../servidor_local.js');
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const resHome = await fetch(`http://127.0.0.1:${port}/index.html`);
+    assert.equal(resHome.status, 200);
+    assert.equal(resHome.headers.get('x-frame-options'), 'DENY');
+    assert.equal(resHome.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(resHome.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+
+    for (const blockedPath of ['/docs/supabase_licenses_schema.sql', '/scripts/verify-plan-tiers.mjs', '/README.md', '/conectar_celular.bat']) {
+      const resB = await fetch(`http://127.0.0.1:${port}${blockedPath}`);
+      assert.equal(resB.status, 403, `${blockedPath} debe bloquearse con 403`);
+    }
+
+    const resTunneledMaster = await fetch(`http://127.0.0.1:${port}/master.html`, {
+      headers: { 'x-forwarded-for': '203.0.113.10' }
+    });
+    assert.equal(resTunneledMaster.status, 403, 'master.html debe bloquearse si llega detrás de túnel/proxy');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

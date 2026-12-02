@@ -39,7 +39,25 @@ const MAX_BODY_BYTES = 1024 * 1024; // 1 MB límite anti-DoS
 
 function isLoopbackRequest(req) {
   const addr = (req.socket && req.socket.remoteAddress) || '';
-  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  const isLoopbackAddr = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  if (!isLoopbackAddr) return false;
+
+  // Rechazar tráfico reenviado por túneles SSH/proxies inversos (ej. conectar_celular.bat / Pinggy)
+  const headers = req.headers || {};
+  if (
+    headers['x-forwarded-for'] ||
+    headers['x-forwarded-host'] ||
+    headers['x-forwarded-proto'] ||
+    headers['forwarded'] ||
+    headers['x-real-ip'] ||
+    headers['via']
+  ) {
+    return false;
+  }
+
+  const rawHost = String(headers.host || '').trim().toLowerCase();
+  if (!rawHost) return false;
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(rawHost);
 }
 
 function readJsonBody(req, res, onDone) {
@@ -169,7 +187,8 @@ const server = http.createServer((req, res) => {
       });
       return;
     } else {
-      const isMasterAttempt = Boolean(req.headers.authorization) || Boolean(req.query.masterKey);
+      const isPublicGet = req.method === 'OPTIONS' || Boolean(req.query.tenant) || req.query.action === 'listOrgTenants';
+      const isMasterAttempt = !isPublicGet || Boolean(req.headers.authorization) || Boolean(req.query.masterKey);
       if (isMasterAttempt && !isLoopbackRequest(req) && process.env.WASHQ_ENABLE_LAN_MASTER !== 'true') {
         res.status(403).json({ ok: false, error: 'Consola Master restringida a localhost en servidor local.' });
         return;
@@ -187,16 +206,25 @@ const server = http.createServer((req, res) => {
   const relativePath = reqPath.replace(/^[/\\]+/, '');
   const filePath = path.resolve(BASE_DIR, relativePath);
   const normalizedRel = path.relative(BASE_DIR, filePath).replace(/\\/g, '/');
+  const lowerRel = normalizedRel.toLowerCase();
+  const isMasterPage = lowerRel === 'master.html' || lowerRel === 'master';
   const isBlocked =
     normalizedRel.startsWith('..') ||
     path.isAbsolute(normalizedRel) ||
     normalizedRel.split('/').some(seg => seg.startsWith('.')) ||
-    normalizedRel.toLowerCase().startsWith('data/') ||
-    normalizedRel.toLowerCase().startsWith('api/') ||
-    normalizedRel.toLowerCase() === 'servidor_local.js';
+    lowerRel.startsWith('data/') ||
+    lowerRel.startsWith('api/') ||
+    lowerRel.startsWith('docs/') ||
+    lowerRel.startsWith('scripts/') ||
+    lowerRel === 'servidor_local.js' ||
+    /\.(md|bat|sql)$/i.test(lowerRel) ||
+    (isMasterPage && !isLoopbackRequest(req) && process.env.WASHQ_ENABLE_LAN_MASTER !== 'true');
 
   if (isBlocked) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(403, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff'
+    });
     res.end('403 Acceso denegado');
     return;
   }
@@ -207,16 +235,19 @@ const server = http.createServer((req, res) => {
   fs.readFile(filePath, (err, content) => {
     if (err) {
       if (err.code === 'ENOENT') {
-        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.writeHead(404, { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' });
         res.end('404 Archivo no encontrado');
       } else {
-        res.writeHead(500, { 'Content-Type': 'text/plain' });
+        res.writeHead(500, { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' });
         res.end('500 Error interno del servidor local');
       }
     } else {
       res.writeHead(200, {
         'Content-Type': contentType,
-        'Cache-Control': 'no-cache'
+        'Cache-Control': 'no-cache',
+        'X-Frame-Options': 'DENY',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'strict-origin-when-cross-origin'
       });
       res.end(content);
     }

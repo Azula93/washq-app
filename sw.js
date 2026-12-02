@@ -29,7 +29,7 @@ if (isLocalhost) {
   });
 } else {
   // Configuración de Producción PWA Offline (Doble Bucket: núcleo vs bundles por plan)
-  const CORE_CACHE = 'washq-core-v6.4.2';
+  const CORE_CACHE = 'washq-core-v6.4.3';
   const BUNDLES_CACHE = 'washq-bundles-v1';
   const CORE_ASSETS = [
     '/',
@@ -86,7 +86,20 @@ if (isLocalhost) {
 
   self.addEventListener('fetch', (event) => {
     const req = event.request;
-    if (req.method !== 'GET' || req.url.includes('/api/') || req.url.includes('/master.html')) return;
+    if (req.method !== 'GET') return;
+    let url;
+    try {
+      url = new URL(req.url);
+    } catch (e) {
+      return;
+    }
+    if (
+      url.origin !== self.location.origin ||
+      url.pathname.startsWith('/api/') ||
+      /^\/master(\.html)?(\/|$)/i.test(url.pathname)
+    ) {
+      return;
+    }
 
     if (req.mode === 'navigate' || req.destination === 'document') {
       event.respondWith(

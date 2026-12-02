@@ -185,9 +185,12 @@
       try {
         const deviceId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : 'dev_legacy';
         const deviceLabel = typeof getDeviceLabel === 'function' ? getDeviceLabel() : 'Navegador';
+        const existingToken = typeof getVerifiedLicenseToken === 'function' ? getVerifiedLicenseToken(code) : '';
+        const reqHeaders = { 'Content-Type': 'application/json' };
+        if (existingToken) reqHeaders['X-WashQ-License'] = existingToken;
         const resp = await fetch('/api/licenses', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: reqHeaders,
           body: JSON.stringify({
             action: 'activateDevice',
             code,
@@ -198,7 +201,7 @@
         const data = await resp.json().catch(() => null);
 
         if (!resp.ok) {
-          if (data && (data.errorCode === 'TENANT_INACTIVE' || data.errorCode === 'MAX_DEVICES_REACHED')) {
+          if (data && (data.errorCode === 'TENANT_INACTIVE' || data.errorCode === 'MAX_DEVICES_REACHED' || data.errorCode === 'DEVICE_REVOKED' || data.errorCode === 'ADMIN_PIN_REQUIRED')) {
             clearActiveSession();
             localStorage.removeItem('washq_signed_license_' + String(code).toUpperCase());
             if (typeof idbDeleteSystem === 'function') idbDeleteSystem('signed_license_' + String(code).toUpperCase());
@@ -418,6 +421,13 @@
       showAuthScreen();
     }
 
+    function resetTenantAdminPinPrompt() {
+      const grp = document.getElementById('tenantAdminPinGroup');
+      const pinInput = document.getElementById('tenantAdminPinInput');
+      if (grp) grp.style.display = 'none';
+      if (pinInput) pinInput.value = '';
+    }
+
     function showAuthScreen() {
       const authScreen = document.getElementById('authScreen');
       const appShell = document.getElementById('appShell');
@@ -428,6 +438,8 @@
       const step2 = document.getElementById('authStepProfile');
       if (step1) step1.style.display = 'block';
       if (step2) step2.style.display = 'none';
+
+      resetTenantAdminPinPrompt();
 
       const codeInput = document.getElementById('tenantCodeInput');
       if (codeInput) {
@@ -476,19 +488,40 @@
       try {
         const deviceId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : 'dev_legacy';
         const deviceLabel = typeof getDeviceLabel === 'function' ? getDeviceLabel() : 'Navegador';
+        const existingToken = typeof getVerifiedLicenseToken === 'function' ? getVerifiedLicenseToken(code) : '';
+        const pinGrp = document.getElementById('tenantAdminPinGroup');
+        const pinInput = document.getElementById('tenantAdminPinInput');
+        const adminPin = (pinGrp && pinGrp.style.display !== 'none' && pinInput) ? pinInput.value.trim() : '';
+
+        const reqHeaders = { 'Content-Type': 'application/json' };
+        if (existingToken) reqHeaders['X-WashQ-License'] = existingToken;
+        const payloadBody = {
+          action: 'activateDevice',
+          code,
+          deviceId,
+          deviceLabel
+        };
+        if (adminPin) payloadBody.adminPin = adminPin;
+
         const resp = await fetch('/api/licenses', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'activateDevice',
-            code,
-            deviceId,
-            deviceLabel
-          })
+          headers: reqHeaders,
+          body: JSON.stringify(payloadBody)
         });
         const data = await resp.json().catch(() => null);
 
         if (!resp.ok && data) {
+          if (data.errorCode === 'ADMIN_PIN_REQUIRED' || data.errorCode === 'INVALID_ADMIN_PIN' || data.errorCode === 'DEVICE_REVOKED') {
+            if (data.errorCode === 'DEVICE_REVOKED') {
+              localStorage.removeItem('washq_signed_license_' + code);
+              if (typeof idbDeleteSystem === 'function') idbDeleteSystem('signed_license_' + code);
+            }
+            if (pinGrp) pinGrp.style.display = 'block';
+            if (pinInput) {
+              if (data.errorCode === 'INVALID_ADMIN_PIN') pinInput.value = '';
+              setTimeout(() => { if (typeof pinInput.focus === 'function') pinInput.focus(); }, 60);
+            }
+          }
           if (errEl) {
             errEl.textContent = data.error || ('No se pudo activar la sede "' + code + '".');
             errEl.style.display = 'block';
@@ -497,6 +530,7 @@
         }
 
         if (resp.ok && data && data.ok && data.found && data.signedToken) {
+          resetTenantAdminPinPrompt();
           const verified = typeof applyVerifiedLicenseToken === 'function'
             ? await applyVerifiedLicenseToken(data.signedToken, code)
             : { valid: false };
@@ -1011,13 +1045,17 @@
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
             ${!isCurrent ? `
-              <button type="button" class="btn-card-action" style="font-size: 0.75rem; padding: 4px 10px;" onclick="switchTenantDirect('${escapeHtml(t.id)}')">Cambiar a esta sede</button>
-              <button type="button" class="btn-card-action" style="font-size: 0.75rem; padding: 5px 8px; color: #DC2626; border-color: rgba(220,38,38,0.3); background: #FEF2F2;" onclick="deleteTenant('${escapeHtml(t.id)}')" title="Eliminar sede">
+              <button type="button" class="btn-card-action btn-sede-switch" style="font-size: 0.75rem; padding: 4px 10px;">Cambiar a esta sede</button>
+              <button type="button" class="btn-card-action btn-sede-del" style="font-size: 0.75rem; padding: 5px 8px; color: #DC2626; border-color: rgba(220,38,38,0.3); background: #FEF2F2;" title="Eliminar sede">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
               </button>
             ` : '<span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">En uso</span>'}
           </div>
         `;
+        const switchBtn = item.querySelector('.btn-sede-switch');
+        if (switchBtn) switchBtn.addEventListener('click', () => switchTenantDirect(t.id));
+        const delSedeBtn = item.querySelector('.btn-sede-del');
+        if (delSedeBtn) delSedeBtn.addEventListener('click', () => deleteTenant(t.id));
         container.appendChild(item);
       });
     }

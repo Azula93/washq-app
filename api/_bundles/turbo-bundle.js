@@ -319,6 +319,16 @@
     }
   }
 
+  function sanitizeSpreadsheetCell(val) {
+    const str = String(val == null ? '' : val);
+    return /^[=+\-@\t\r]/.test(str) ? "'" + str : str;
+  }
+
+  function escapeCsvCell(val) {
+    const safe = sanitizeSpreadsheetCell(val).replace(/[\r\n]+/g, ' ').replace(/"/g, '""');
+    return '"' + safe + '"';
+  }
+
   function exportHistoryExcel() {
     const activeOrders = (appState.orders || []).filter(o => !o.deleted);
     if (activeOrders.length === 0) {
@@ -337,17 +347,17 @@
           'Ticket': o.ticketNumber || '',
           'Fecha': fechaStr,
           'Hora': horaStr,
-          'Placa': (o.plate || '').toUpperCase(),
-          'Tipo Vehículo': (o.vehicleType || '').toUpperCase(),
-          'Servicio': o.serviceName || '',
-          'Operario': o.washerName || 'Sin asignar',
+          'Placa': sanitizeSpreadsheetCell((o.plate || '').toUpperCase()),
+          'Tipo Vehículo': sanitizeSpreadsheetCell((o.vehicleType || '').toUpperCase()),
+          'Servicio': sanitizeSpreadsheetCell(o.serviceName || ''),
+          'Operario': sanitizeSpreadsheetCell(o.washerName || 'Sin asignar'),
           'Precio (COP)': precio,
           'Comisión (COP)': comision,
           'Ganancia Neta (COP)': precio - comision,
-          'Método Pago': resolvePaymentMethodName(o.paymentMethod),
-          'Estado': (o.status || '').toUpperCase(),
-          'Teléfono': o.phone || '',
-          'Observaciones': o.notes || ''
+          'Método Pago': sanitizeSpreadsheetCell(resolvePaymentMethodName(o.paymentMethod)),
+          'Estado': sanitizeSpreadsheetCell((o.status || '').toUpperCase()),
+          'Teléfono': sanitizeSpreadsheetCell(o.phone || ''),
+          'Observaciones': sanitizeSpreadsheetCell(o.notes || '')
         };
       });
 
@@ -413,10 +423,23 @@
       const hStr = d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
       const precio = Number(o.price) || 0;
       const comision = Number(o.commission) || 0;
-      const srv = (o.serviceName || '').replace(/;/g, ' ');
-      const op = (o.washerName || 'Sin asignar').replace(/;/g, ' ');
-      const notas = (o.notes || '').replace(/;/g, ' ');
-      csv += `${o.ticketNumber};${fStr};${hStr};${(o.plate || '').toUpperCase()};${o.vehicleType};"${srv}";"${op}";${precio};${comision};${precio - comision};${o.paymentMethod || 'Pendiente'};${o.status};${o.phone || ''};"${notas}"\n`;
+      const fields = [
+        escapeCsvCell(o.ticketNumber || ''),
+        escapeCsvCell(fStr),
+        escapeCsvCell(hStr),
+        escapeCsvCell((o.plate || '').toUpperCase()),
+        escapeCsvCell(o.vehicleType || ''),
+        escapeCsvCell(o.serviceName || ''),
+        escapeCsvCell(o.washerName || 'Sin asignar'),
+        precio,
+        comision,
+        precio - comision,
+        escapeCsvCell(o.paymentMethod || 'Pendiente'),
+        escapeCsvCell(o.status || ''),
+        escapeCsvCell(o.phone || ''),
+        escapeCsvCell(o.notes || '')
+      ];
+      csv += fields.join(';') + '\n';
     });
     downloadCSV(csv, 'Historial_WashQ.csv');
   }
@@ -433,18 +456,18 @@
           'Ticket': o.ticketNumber || '',
           'Fecha': d.toLocaleDateString('es-CO'),
           'Hora': d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }),
-          'Placa': (o.plate || '').toUpperCase(),
-          'Servicio': o.serviceName || '',
-          'Operario': o.washerName || 'Sin asignar',
+          'Placa': sanitizeSpreadsheetCell((o.plate || '').toUpperCase()),
+          'Servicio': sanitizeSpreadsheetCell(o.serviceName || ''),
+          'Operario': sanitizeSpreadsheetCell(o.washerName || 'Sin asignar'),
           'Monto (COP)': Number(o.price) || 0,
           'Comisión (COP)': Number(o.commission) || 0,
-          'Método de Pago': resolvePaymentMethodName(o.paymentMethod)
+          'Método de Pago': sanitizeSpreadsheetCell(resolvePaymentMethodName(o.paymentMethod))
         };
       });
 
       const gastosRows = todayExpenses.map(e => ({
-        'Concepto': e.desc || e.concept || '',
-        'Categoría': e.category || 'General',
+        'Concepto': sanitizeSpreadsheetCell(e.desc || e.concept || ''),
+        'Categoría': sanitizeSpreadsheetCell(e.category || 'General'),
         'Monto (COP)': Number(e.amount) || 0
       }));
 
@@ -589,18 +612,37 @@
             type: 'warning'
           });
           if (confirmed) {
+            const safeIdRe = /^[A-Za-z0-9_.:-]{1,128}$/;
+            const sanitizeList = (arr, prefix) => (Array.isArray(arr) ? arr : [])
+              .filter(item => item && typeof item === 'object' && !Array.isArray(item))
+              .map((item, idx) => {
+                const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+                const cleanId = safeIdRe.test(rawId) && rawId !== '__proto__' && rawId !== 'constructor' && rawId !== 'prototype'
+                  ? rawId
+                  : `${prefix}_${Date.now()}_${idx}`;
+                return { ...item, id: cleanId };
+              });
+            const sanitizeConfig = (rawCfg) => {
+              if (!rawCfg || typeof rawCfg !== 'object' || Array.isArray(rawCfg)) return {};
+              const allowed = ['businessName', 'address', 'phone', 'ownerPhone', 'footerText', 'lockTimeoutMinutes', 'washType'];
+              const out = {};
+              allowed.forEach(k => { if (Object.prototype.hasOwnProperty.call(rawCfg, k)) out[k] = rawCfg[k]; });
+              return out;
+            };
             const currentTenantId = activeTenant ? activeTenant.id : appState.tenantId;
             const currentRole = appState.currentRole;
             const base = typeof createDefaultAppState === 'function' ? createDefaultAppState(activeTenant) : { ...appState };
             appState = {
               ...base,
-              config: { ...base.config, ...(parsed.config && typeof parsed.config === 'object' ? parsed.config : {}) },
-              services: parsed.services,
-              washers: Array.isArray(parsed.washers) ? parsed.washers : base.washers,
-              paymentMethods: Array.isArray(parsed.paymentMethods) ? parsed.paymentMethods : base.paymentMethods,
-              expenseCategories: Array.isArray(parsed.expenseCategories) ? parsed.expenseCategories : base.expenseCategories,
-              orders: parsed.orders,
-              expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+              config: { ...base.config, ...sanitizeConfig(parsed.config) },
+              services: sanitizeList(parsed.services, 's'),
+              washers: Array.isArray(parsed.washers) ? sanitizeList(parsed.washers, 'w') : base.washers,
+              paymentMethods: Array.isArray(parsed.paymentMethods) ? sanitizeList(parsed.paymentMethods, 'pm') : base.paymentMethods,
+              expenseCategories: Array.isArray(parsed.expenseCategories)
+                ? parsed.expenseCategories.map(c => String(c || '').trim()).filter(Boolean)
+                : base.expenseCategories,
+              orders: sanitizeList(parsed.orders, 'ord'),
+              expenses: Array.isArray(parsed.expenses) ? sanitizeList(parsed.expenses, 'exp') : [],
               nextTicketNumber: Number(parsed.nextTicketNumber) || base.nextTicketNumber,
               tenantId: currentTenantId,
               currentRole: currentRole

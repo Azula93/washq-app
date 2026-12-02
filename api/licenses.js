@@ -9,6 +9,7 @@
  * - LICENSE_SIGNING_PRIVATE_KEY: Clave privada PEM ECDSA P-256 para firmar tokens offline
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { getSupabaseConfig, supabaseFetch } = require('./_supabase');
@@ -22,7 +23,15 @@ const {
 } = require('./_crypto');
 
 const DATA_FILE = path.join(process.cwd(), 'data', 'licenses.json');
-const MASTER_KEY_DEV_FALLBACK = 'kodi2026';
+const SAFE_DEVICE_ID_RE = /^[A-Za-z0-9_.:-]{6,128}$/;
+const SAFE_TENANT_CODE_RE = /^[A-Z0-9_-]{2,40}$/;
+
+function verifyMasterKey(provided, expected) {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash('sha256').update(String(provided), 'utf8').digest();
+  const b = crypto.createHash('sha256').update(String(expected), 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 // ============================================================================
 // CAPA DE ALMACENAMIENTO LOCAL (FALLBACK OFFLINE / PC / TESTS)
@@ -464,7 +473,7 @@ function extractLicenseHeader(req) {
   return (req.headers && (req.headers['x-washq-license'] || req.headers['X-WashQ-License'])) || '';
 }
 
-function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers = false } = {}) {
+function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers = false, includePinHashes = false } = {}) {
   const plan = ['express', 'pro', 'elite'].includes(tenant.plan) ? tenant.plan : 'express';
   const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(tenant.washType) ? tenant.washType : 'mixto';
   const maxDevices = Number(tenant.maxDevices) || getMaxDevicesForPlan(plan);
@@ -478,12 +487,14 @@ function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers =
     maxDevices,
     activeDevicesCount: Number(activeDevicesCount) || 0,
     status: tenant.status || 'active',
-    adminPinHash: hashPin(tenant.code, tenant.adminPin || '1234'),
-    cajeroPinHash: hashPin(tenant.code, tenant.cajeroPin || '0000'),
     orgId: tenant.orgId || tenant.code,
     washType,
     seq: Number(tenant.seq) || 1
   };
+  if (includePinHashes) {
+    out.adminPinHash = hashPin(tenant.code, tenant.adminPin || '1234');
+    out.cajeroPinHash = hashPin(tenant.code, tenant.cajeroPin || '0000');
+  }
   if (includeWashers && plan === 'express' && Array.isArray(tenant.washersConfig) && tenant.washersConfig.length > 0) {
     out.washers = tenant.washersConfig.map(w => ({
       id: w.id,
@@ -509,9 +520,7 @@ module.exports = async (req, res) => {
   }
 
   const repo = createRepository();
-  const isProduction = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
-  const envMasterKey = (process.env.MASTER_ADMIN_KEY || process.env.master_admin_key || '').trim();
-  const masterSecret = envMasterKey || (isProduction ? '' : MASTER_KEY_DEV_FALLBACK);
+  const masterSecret = (process.env.MASTER_ADMIN_KEY || process.env.master_admin_key || '').trim();
 
   try {
     // 1A. CONSULTA AUTENTICADA DE SEDES HERMANAS DEL MISMO orgId (GET ?action=listOrgTenants)
@@ -521,7 +530,20 @@ module.exports = async (req, res) => {
       if (!verified.valid) {
         return res.status(401).json({ ok: false, errorCode: verified.error, error: 'Token de licencia inválido' });
       }
-      const orgId = verified.payload.orgId || verified.payload.code;
+      const tokenCode = String(verified.payload.code || '').trim().toUpperCase();
+      const tokenDeviceId = String(verified.payload.deviceId || '').trim();
+      if (!tokenDeviceId) {
+        return res.status(403).json({ ok: false, errorCode: 'DEVICE_REVOKED', error: 'Token sin identificador de dispositivo.' });
+      }
+      const callerTenant = await repo.getTenant(tokenCode);
+      if (!callerTenant || (callerTenant.status || 'active') !== 'active') {
+        return res.status(403).json({ ok: false, errorCode: 'TENANT_INACTIVE', error: 'Sede inactiva o no encontrada.' });
+      }
+      const callerDevices = await repo.listDevices(callerTenant.code);
+      if (!callerDevices.some(d => d.deviceId === tokenDeviceId)) {
+        return res.status(403).json({ ok: false, errorCode: 'DEVICE_REVOKED', error: 'Este equipo fue liberado desde la Consola Master.' });
+      }
+      const orgId = callerTenant.orgId || callerTenant.code;
       const siblings = await repo.getTenantsByOrgId(orgId);
       return res.status(200).json({
         ok: true,
@@ -572,7 +594,7 @@ module.exports = async (req, res) => {
         return res.status(503).json({ ok: false, error: 'MASTER_ADMIN_KEY no configurada en el servidor.' });
       }
       const providedKey = extractMasterKey(req, null);
-      if (!providedKey || providedKey !== masterSecret) {
+      if (!verifyMasterKey(providedKey, masterSecret)) {
         return res.status(403).json({ ok: false, error: 'Clave maestra inválida' });
       }
 
@@ -623,7 +645,7 @@ module.exports = async (req, res) => {
         const deviceId = String(body.deviceId || '').trim();
         const deviceLabel = String(body.deviceLabel || 'Dispositivo').trim().slice(0, 60);
 
-        if (!code || !deviceId || deviceId.length < 6) {
+        if (!code || !SAFE_TENANT_CODE_RE.test(code) || !deviceId || !SAFE_DEVICE_ID_RE.test(deviceId)) {
           return res.status(400).json({
             ok: false,
             errorCode: 'INVALID_REQUEST',
@@ -652,6 +674,43 @@ module.exports = async (req, res) => {
         const maxDevices = Number(tenant.maxDevices) || getMaxDevicesForPlan(plan);
         const devices = await repo.listDevices(tenant.code);
         const alreadyRegistered = devices.some(d => d.deviceId === deviceId);
+
+        // Verificar autorización del equipo:
+        // - Equipo ya registrado con token ECDSA vigente para (code, deviceId) -> re-sync sin pedir PIN
+        // - Equipo nuevo o sin token válido -> exige PIN de Administrador de la sede
+        const existingToken = extractLicenseHeader(req);
+        const verifiedExisting = existingToken ? verifyLicenseToken(existingToken) : { valid: false };
+        const tokenMatchesTenantDevice = Boolean(
+          verifiedExisting.valid &&
+          String(verifiedExisting.payload.code || '').trim().toUpperCase() === tenant.code &&
+          String(verifiedExisting.payload.deviceId || '').trim() === deviceId
+        );
+        const providedAdminPin = String(body.adminPin || '').trim();
+
+        if (!(alreadyRegistered && tokenMatchesTenantDevice)) {
+          if (!providedAdminPin) {
+            if (tokenMatchesTenantDevice && !alreadyRegistered) {
+              return res.status(403).json({
+                ok: false,
+                errorCode: 'DEVICE_REVOKED',
+                error: 'Este equipo fue liberado desde la Consola Master. Ingresa el PIN de Administrador para reactivarlo.'
+              });
+            }
+            return res.status(401).json({
+              ok: false,
+              errorCode: 'ADMIN_PIN_REQUIRED',
+              error: 'Para autorizar este equipo ingresa el PIN de Administrador de la sede.'
+            });
+          }
+          const expectedAdminPin = String(tenant.adminPin || '1234').trim();
+          if (!verifyMasterKey(providedAdminPin, expectedAdminPin)) {
+            return res.status(403).json({
+              ok: false,
+              errorCode: 'INVALID_ADMIN_PIN',
+              error: 'PIN de Administrador incorrecto para esta sede.'
+            });
+          }
+        }
 
         if (!alreadyRegistered && devices.length >= maxDevices) {
           return res.status(403).json({
@@ -689,10 +748,11 @@ module.exports = async (req, res) => {
         try {
           signedToken = signLicensePayload(tokenPayload);
         } catch (signErr) {
+          console.error('[Licenses API] Error firmando licencia:', signErr);
           return res.status(503).json({
             ok: false,
             errorCode: 'SIGNING_KEY_MISSING',
-            error: signErr.message || 'Clave de firma de licencias no configurada en el servidor.'
+            error: 'Clave de firma de licencias no configurada en el servidor.'
           });
         }
 
@@ -700,7 +760,7 @@ module.exports = async (req, res) => {
           ok: true,
           found: true,
           signedToken,
-          ...buildPublicTenantPayload(tenant, activeCount, { includeWashers: true }),
+          ...buildPublicTenantPayload(tenant, activeCount, { includeWashers: true, includePinHashes: true }),
           verifiedAt: new Date().toISOString()
         });
       }
@@ -710,7 +770,7 @@ module.exports = async (req, res) => {
         return res.status(503).json({ ok: false, error: 'MASTER_ADMIN_KEY no configurada en el servidor.' });
       }
       const providedKey = extractMasterKey(req, body);
-      if (!providedKey || providedKey !== masterSecret) {
+      if (!verifyMasterKey(providedKey, masterSecret)) {
         return res.status(403).json({ ok: false, error: 'Acceso no autorizado: clave maestra inválida' });
       }
 
@@ -728,6 +788,9 @@ module.exports = async (req, res) => {
 
         if (!code || !name) {
           return res.status(400).json({ ok: false, error: 'Código de sede y nombre de autolavado son obligatorios' });
+        }
+        if (!SAFE_TENANT_CODE_RE.test(code)) {
+          return res.status(400).json({ ok: false, error: 'Código de sede inválido. Usa solo letras, números, guiones o guion bajo (2-40 caracteres).' });
         }
 
         const existing = await repo.getTenant(code);
@@ -838,6 +901,9 @@ module.exports = async (req, res) => {
         const newWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : (tenant.washType || 'mixto');
 
         if (newCode && newCode !== code) {
+          if (!SAFE_TENANT_CODE_RE.test(newCode)) {
+            return res.status(400).json({ ok: false, error: 'Nuevo código de sede inválido. Usa solo letras, números, guiones o guion bajo (2-40 caracteres).' });
+          }
           const [activeDevs, hasSync] = await Promise.all([
             repo.listDevices(code),
             repo.hasSyncData(code)
@@ -937,7 +1003,7 @@ module.exports = async (req, res) => {
     console.error('[Licenses API] Error:', err);
     return res.status(500).json({
       ok: false,
-      error: `Error en base de datos (${repo.mode}): ${err.message || 'fallo interno'}`
+      error: 'Error interno procesando la solicitud.'
     });
   }
 };
