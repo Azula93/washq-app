@@ -29,7 +29,7 @@ if (isLocalhost) {
   });
 } else {
   // Configuración de Producción PWA Offline (Doble Bucket: núcleo vs bundles por plan)
-  const CORE_CACHE = 'washq-core-v6.4.3';
+  const CORE_CACHE = 'washq-core-v6.4.4';
   const BUNDLES_CACHE = 'washq-bundles-v1';
   const CORE_ASSETS = [
     '/',

@@ -338,6 +338,10 @@
       const ownerInput = document.getElementById('configBizOwnerPhone');
       if (ownerInput) ownerInput.value = appState.config.ownerPhone || '';
       document.getElementById('configBizFooter').value = appState.config.footerText;
+      const printerWidthSel = document.getElementById('configPrinterWidth');
+      if (printerWidthSel) {
+        printerWidthSel.value = appState.config.printerWidth === '80' ? '80' : '58';
+      }
 
       const lockGroup = document.getElementById('configLockTimeoutGroup');
       if (lockGroup) {
@@ -406,6 +410,10 @@
       const ownerInput = document.getElementById('configBizOwnerPhone');
       if (ownerInput) appState.config.ownerPhone = ownerInput.value.trim();
       appState.config.footerText = document.getElementById('configBizFooter').value.trim();
+      const printerWidthSel = document.getElementById('configPrinterWidth');
+      if (printerWidthSel) {
+        appState.config.printerWidth = printerWidthSel.value === '80' ? '80' : '58';
+      }
 
       const lockSel = document.getElementById('configLockTimeout');
       if (lockSel && plan.allowInactivityLock === true) {

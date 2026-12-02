@@ -3,9 +3,9 @@
  * Define los planes de licencia, tenants iniciales, catálogo y estructura base de appState.
  */
 
-const WASHQ_APP_VERSION = 'v6.4.3';
+const WASHQ_APP_VERSION = 'v6.4.4';
 const WASHQ_BUILD_DATE = '02-Dic-2026';
-const WASHQ_CACHE_ID = 'washq-core-v6.4.3';
+const WASHQ_CACHE_ID = 'washq-core-v6.4.4';
 
 const DEFAULT_TENANTS = [
       {
@@ -125,7 +125,8 @@ const DEFAULT_TENANTS = [
       ownerPhone: '315 555 1234',
       footerText: '¡Gracias por su visita! Cuidamos su vehículo.',
       lockTimeoutMinutes: 5,
-      washType: 'mixto'
+      washType: 'mixto',
+      printerWidth: '58'
     };
 
     const DEFAULT_SERVICES = [
