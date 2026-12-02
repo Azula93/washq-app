@@ -64,9 +64,11 @@ function buildTicketData(order) {
   const bizAddress = String((appState && appState.config && appState.config.address) || '').trim();
   const bizPhone = String((appState && appState.config && appState.config.phone) || '').trim();
   const footerText = String((appState && appState.config && appState.config.footerText) || '¡Gracias por su visita!').trim();
-  const paymentLabel = typeof resolvePaymentMethodName === 'function'
-    ? resolvePaymentMethodName(order.paymentMethod)
-    : (order.paymentMethod ? String(order.paymentMethod) : 'Pendiente de cobro');
+  const hasPaymentMethod = Boolean(order.paymentMethod && String(order.paymentMethod).trim() !== '' && String(order.paymentMethod).toLowerCase() !== 'pendiente');
+  const isPaid = hasPaymentMethod;
+  const paymentLabel = hasPaymentMethod
+    ? (typeof resolvePaymentMethodName === 'function' ? resolvePaymentMethodName(order.paymentMethod) : String(order.paymentMethod))
+    : 'Por cobrar al entregar';
 
   return {
     bizName,
@@ -78,6 +80,8 @@ function buildTicketData(order) {
     vehicleType: String(order.vehicleType || 'vehiculo').toUpperCase(),
     serviceName: String(order.serviceName || 'Servicio de lavado'),
     washerName: String(order.washerName || 'Por asignar'),
+    isPaid,
+    paymentStatusText: isPaid ? 'PAGADO' : 'PENDIENTE DE PAGO',
     paymentLabel,
     totalFormatted: typeof formatCOP === 'function' ? formatCOP(order.price) : ('$' + Number(order.price || 0).toLocaleString('es-CO')),
     footerText
@@ -97,10 +101,14 @@ function buildThermalTicketInnerHtml(data) {
       <div><strong>Tipo:</strong> ${escapeHtml(data.vehicleType)}</div>
       <div><strong>Servicio:</strong> ${escapeHtml(data.serviceName)}</div>
       <div><strong>Operario:</strong> ${escapeHtml(data.washerName)}</div>
-      <div><strong>Pago:</strong> ${escapeHtml(data.paymentLabel)}</div>
+      <div><strong>Medio de pago:</strong> ${escapeHtml(data.paymentLabel)}</div>
     </div>
     <div class="ticket-divider"></div>
     <div class="ticket-total-row">TOTAL: ${escapeHtml(data.totalFormatted)}</div>
+    <div class="ticket-payment-badge ${data.isPaid ? 'is-paid' : 'is-pending'}">
+      <div class="ticket-payment-badge-title">ESTADO: ${escapeHtml(data.paymentStatusText)}</div>
+      ${!data.isPaid ? '<div class="ticket-payment-badge-sub">Cancelar al retirar el vehículo</div>' : ''}
+    </div>
     <div class="ticket-divider"></div>
     <div class="ticket-footer-text">${escapeHtml(data.footerText)}</div>
     <div class="ticket-cut-spacer">• WashQ POS •</div>
@@ -160,9 +168,9 @@ function syncMainDocumentPrintPageStyle(paperWidthMm) {
         margin: 0mm !important;
       }
       #printableTicketArea {
-        width: ${printableMm}mm !important;
-        max-width: 100% !important;
-        margin: 0 !important;
+        width: 100% !important;
+        max-width: ${printableMm}mm !important;
+        margin: 0 auto !important;
       }
     }
   `;
@@ -189,8 +197,7 @@ function buildIsolatedTicketDocumentHtml(innerHtml, paperWidthMm) {
     html, body {
       margin: 0 !important;
       padding: 0 !important;
-      width: ${printableMm}mm !important;
-      max-width: 100% !important;
+      width: 100% !important;
       height: auto !important;
       min-height: 0 !important;
       background: #FFFFFF !important;
@@ -200,10 +207,10 @@ function buildIsolatedTicketDocumentHtml(innerHtml, paperWidthMm) {
       text-rendering: optimizeLegibility;
     }
     #thermalTicketRoot {
-      width: ${printableMm}mm;
-      max-width: 100%;
-      margin: 0;
-      padding: 1.5mm 1.2mm 3mm 1.2mm;
+      width: 100%;
+      max-width: ${printableMm}mm;
+      margin: 0 auto;
+      padding: 1.5mm 1mm 2.5mm 1mm;
       background: #FFFFFF;
       color: #000000;
       text-align: center;
@@ -270,6 +277,32 @@ function buildIsolatedTicketDocumentHtml(innerHtml, paperWidthMm) {
       font-weight: 900;
       margin: 4px 0;
       letter-spacing: 0.02em;
+      color: #000000;
+    }
+    .ticket-payment-badge {
+      margin: 5px 0 4px 0;
+      padding: 4px 4px;
+      text-align: center;
+      color: #000000;
+      background: #FFFFFF;
+    }
+    .ticket-payment-badge.is-paid {
+      border: 2px solid #000000;
+    }
+    .ticket-payment-badge.is-pending {
+      border: 1.5px dashed #000000;
+    }
+    .ticket-payment-badge-title {
+      font-size: ${is80 ? '12.5px' : '11px'};
+      font-weight: 900;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: #000000;
+    }
+    .ticket-payment-badge-sub {
+      font-size: ${is80 ? '10px' : '9px'};
+      font-weight: 700;
+      margin-top: 2px;
       color: #000000;
     }
     .ticket-footer-text {
@@ -460,6 +493,15 @@ function buildEscPosReceiptBytes(order, widthStr) {
   pushBytes(0x1B, 0x45, 0x01);
   pushLine('TOTAL: ' + data.totalFormatted);
   pushBytes(0x1D, 0x21, 0x00);
+
+  // Estado de pago destacado
+  if (data.isPaid) {
+    pushLine('[ ESTADO: PAGADO ]');
+  } else {
+    pushLine('*** PENDIENTE DE PAGO ***');
+    pushBytes(0x1B, 0x45, 0x00);
+    pushLine('Cancelar al retirar vehiculo');
+  }
   pushBytes(0x1B, 0x45, 0x00);
   pushLine(divider);
 

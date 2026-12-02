@@ -1747,6 +1747,30 @@
       font-weight: 900;
       margin: 4px 0;
     }
+    .ticket-payment-badge {
+      margin: 6px 0 4px 0;
+      padding: 5px 4px;
+      text-align: center;
+      color: #000000;
+      background: #FFFFFF;
+    }
+    .ticket-payment-badge.is-paid {
+      border: 2px solid #000000;
+    }
+    .ticket-payment-badge.is-pending {
+      border: 1.5px dashed #000000;
+    }
+    .ticket-payment-badge-title {
+      font-size: 0.72rem;
+      font-weight: 900;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .ticket-payment-badge-sub {
+      font-size: 0.62rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
     .ticket-footer-text {
       font-size: 0.66rem;
       font-weight: 600;
@@ -2619,10 +2643,10 @@
         display: block !important;
         visibility: visible !important;
         position: static !important;
-        width: 48mm !important;
-        max-width: 100% !important;
-        margin: 0 !important;
-        padding: 1.5mm 1.2mm 3mm 1.2mm !important;
+        width: 100% !important;
+        max-width: 48mm !important;
+        margin: 0 auto !important;
+        padding: 1.5mm 1mm 2.5mm 1mm !important;
         background: #FFFFFF !important;
         color: #000000 !important;
         border: none !important;
@@ -2634,8 +2658,8 @@
         break-inside: avoid !important;
       }
       #printableTicketArea.ticket-w-80 {
-        width: 72mm !important;
-        max-width: 100% !important;
+        width: 100% !important;
+        max-width: 72mm !important;
         font-size: 12px !important;
       }
       #printableTicketArea * {
