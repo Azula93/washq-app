@@ -606,8 +606,11 @@
 
       <div class="form-row-2">
         <div class="form-group">
-          <label class="form-label">Código Único de Sede (ej: CALI-02)</label>
-          <input type="text" id="newTenantCode" class="form-input" placeholder="CALI-02" style="font-family: var(--font-mono); text-transform: uppercase;">
+          <label class="form-label">Código Único de Sede (ej: KODI-7F3K9)</label>
+          <div style="display: flex; gap: 6px; align-items: stretch;">
+            <input type="text" id="newTenantCode" class="form-input" placeholder="KODI-7F3K9" style="flex: 1; min-width: 0; font-family: var(--font-mono); text-transform: uppercase;">
+            <button type="button" class="btn btn-secondary" style="padding: 0 10px; font-size: 0.74rem; white-space: nowrap;" onclick="fillGeneratedTenantCode()" title="Generar código aleatorio seguro">↻ Generar</button>
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label">Nombre del Negocio</label>
@@ -648,11 +651,17 @@
       <div class="form-row-2" id="newTenantPinsGrid">
         <div class="form-group">
           <label class="form-label">PIN Administrador (4 dígitos)</label>
-          <input type="text" id="newTenantAdminPin" class="form-input" placeholder="1234" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+          <div style="display: flex; gap: 6px; align-items: stretch;">
+            <input type="text" id="newTenantAdminPin" class="form-input" placeholder="4 dígitos" maxlength="4" style="flex: 1; min-width: 0; font-family: var(--font-mono); letter-spacing: 0.2em;">
+            <button type="button" class="btn btn-secondary" style="padding: 0 10px; font-size: 0.8rem;" onclick="fillGeneratedPin('newTenantAdminPin', 'newTenantCajeroPin')" title="Generar PIN aleatorio">↻</button>
+          </div>
         </div>
         <div class="form-group" id="newTenantCajeroPinGroup">
           <label class="form-label">PIN Cajero (4 dígitos)</label>
-          <input type="text" id="newTenantCajeroPin" class="form-input" placeholder="0000" maxlength="4" value="0000" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+          <div style="display: flex; gap: 6px; align-items: stretch;">
+            <input type="text" id="newTenantCajeroPin" class="form-input" placeholder="4 dígitos" maxlength="4" style="flex: 1; min-width: 0; font-family: var(--font-mono); letter-spacing: 0.2em;">
+            <button type="button" class="btn btn-secondary" style="padding: 0 10px; font-size: 0.8rem;" onclick="fillGeneratedPin('newTenantCajeroPin', 'newTenantAdminPin')" title="Generar PIN aleatorio">↻</button>
+          </div>
         </div>
       </div>
       <div id="newTenantOperarioPinNote" style="font-size: 0.73rem; color: var(--text-muted); margin-top: -6px; margin-bottom: 12px;">
@@ -755,11 +764,17 @@
       <div class="form-row-2" id="editTenantPinsGrid">
         <div class="form-group">
           <label class="form-label">PIN Administrador (4 dígitos)</label>
-          <input type="text" id="editTenantAdminPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+          <div style="display: flex; gap: 6px; align-items: stretch;">
+            <input type="text" id="editTenantAdminPin" class="form-input" maxlength="4" style="flex: 1; min-width: 0; font-family: var(--font-mono); letter-spacing: 0.2em;">
+            <button type="button" class="btn btn-secondary" style="padding: 0 10px; font-size: 0.8rem;" onclick="fillGeneratedPin('editTenantAdminPin', 'editTenantCajeroPin')" title="Generar PIN aleatorio">↻</button>
+          </div>
         </div>
         <div class="form-group" id="editTenantCajeroPinGroup">
           <label class="form-label">PIN Cajero (4 dígitos)</label>
-          <input type="text" id="editTenantCajeroPin" class="form-input" maxlength="4" style="font-family: var(--font-mono); letter-spacing: 0.2em;">
+          <div style="display: flex; gap: 6px; align-items: stretch;">
+            <input type="text" id="editTenantCajeroPin" class="form-input" maxlength="4" style="flex: 1; min-width: 0; font-family: var(--font-mono); letter-spacing: 0.2em;">
+            <button type="button" class="btn btn-secondary" style="padding: 0 10px; font-size: 0.8rem;" onclick="fillGeneratedPin('editTenantCajeroPin', 'editTenantAdminPin')" title="Generar PIN aleatorio">↻</button>
+          </div>
         </div>
       </div>
       <div id="editTenantOperarioPinNote" style="font-size: 0.73rem; color: var(--text-muted); margin-top: -6px; margin-bottom: 12px;">
@@ -1292,19 +1307,78 @@
       return { ok: true, washers };
     }
 
+    function generateSecureTenantCode() {
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const bytes = new Uint8Array(5);
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+          window.crypto.getRandomValues(bytes);
+        } else {
+          for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        let suffix = '';
+        for (let i = 0; i < bytes.length; i++) {
+          suffix += alphabet[bytes[i] % alphabet.length];
+        }
+        const candidate = 'KODIQ-' + suffix;
+        if (!tenantsData || !tenantsData[candidate]) return candidate;
+      }
+      return 'KODIQ-' + String(Date.now()).slice(-5);
+    }
+
+    function generateSecurePin(excludePins = []) {
+      const forbidden = new Set([
+        '0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999',
+        '1234', '4321', '0123', '2345', '3456', '4567', '5678', '6789', '9876',
+        '2024', '2025', '2026', '2027',
+        ...excludePins.map(p => String(p || '').trim())
+      ]);
+      const buf = new Uint32Array(1);
+      for (let attempt = 0; attempt < 100; attempt++) {
+        let num;
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+          window.crypto.getRandomValues(buf);
+          num = buf[0] % 10000;
+        } else {
+          num = Math.floor(Math.random() * 10000);
+        }
+        const pin = String(num).padStart(4, '0');
+        if (!forbidden.has(pin)) return pin;
+      }
+      return '7391';
+    }
+
+    function fillGeneratedTenantCode() {
+      const el = document.getElementById('newTenantCode');
+      if (el) el.value = generateSecureTenantCode();
+    }
+
+    function fillGeneratedPin(targetInputId, otherPinInputId) {
+      const target = document.getElementById(targetInputId);
+      const other = otherPinInputId ? document.getElementById(otherPinInputId) : null;
+      const exclude = [];
+      if (target && target.value) exclude.push(target.value);
+      if (other && other.value) exclude.push(other.value);
+      if (target) target.value = generateSecurePin(exclude);
+    }
+
     function openNewTenantModal() {
-      document.getElementById('newTenantCode').value = '';
+      const adminPin = generateSecurePin();
+      const cajeroPin = generateSecurePin([adminPin]);
+      const washerPin = generateSecurePin([adminPin, cajeroPin]);
+
+      document.getElementById('newTenantCode').value = generateSecureTenantCode();
       document.getElementById('newTenantName').value = '';
       document.getElementById('newTenantCity').value = 'Cali';
       document.getElementById('newTenantPhone').value = '';
       document.getElementById('newTenantPlan').value = 'pro';
       document.getElementById('newTenantWashType').value = 'mixto';
-      document.getElementById('newTenantAdminPin').value = '';
-      document.getElementById('newTenantCajeroPin').value = '0000';
+      document.getElementById('newTenantAdminPin').value = adminPin;
+      document.getElementById('newTenantCajeroPin').value = cajeroPin;
       document.getElementById('newTenantOrgId').value = '';
       document.getElementById('newTenantNote').value = '';
       renderMasterBasicWashersList('new', [
-        { id: 'w_1', name: 'Operario 1', phone: '', pin: '1111', active: true }
+        { id: 'w_1', name: 'Operario 1', phone: '', pin: washerPin, active: true }
       ]);
       toggleMasterCajeroPinFields('new');
       document.getElementById('modalNewTenant').classList.add('active');
@@ -1321,8 +1395,10 @@
       const ownerPhone = document.getElementById('newTenantPhone').value.trim();
       const plan = document.getElementById('newTenantPlan').value;
       const washType = document.getElementById('newTenantWashType').value || 'mixto';
-      const adminPin = document.getElementById('newTenantAdminPin').value.trim() || '1234';
-      const cajeroPin = document.getElementById('newTenantCajeroPin').value.trim() || '0000';
+      const adminPin = document.getElementById('newTenantAdminPin').value.trim();
+      const cajeroPin = plan === 'express'
+        ? generateSecurePin([adminPin])
+        : document.getElementById('newTenantCajeroPin').value.trim();
       const orgId = document.getElementById('newTenantOrgId').value.trim().toUpperCase();
       const note = document.getElementById('newTenantNote').value.trim();
 

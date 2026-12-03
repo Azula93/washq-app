@@ -491,7 +491,8 @@
         const existingToken = typeof getVerifiedLicenseToken === 'function' ? getVerifiedLicenseToken(code) : '';
         const pinGrp = document.getElementById('tenantAdminPinGroup');
         const pinInput = document.getElementById('tenantAdminPinInput');
-        const adminPin = (pinGrp && pinGrp.style.display !== 'none' && pinInput) ? pinInput.value.trim() : '';
+        const pinPromptWasVisible = Boolean(pinGrp && pinGrp.style.display !== 'none');
+        const adminPin = (pinPromptWasVisible && pinInput) ? pinInput.value.trim() : '';
 
         const reqHeaders = { 'Content-Type': 'application/json' };
         if (existingToken) reqHeaders['X-WashQ-License'] = existingToken;
@@ -521,9 +522,15 @@
               if (data.errorCode === 'INVALID_ADMIN_PIN') pinInput.value = '';
               setTimeout(() => { if (typeof pinInput.focus === 'function') pinInput.focus(); }, 60);
             }
+            if (data.errorCode === 'ADMIN_PIN_REQUIRED' && !pinPromptWasVisible) {
+              if (errEl) errEl.style.display = 'none';
+              return;
+            }
           }
           if (errEl) {
-            errEl.textContent = data.error || ('No se pudo activar la sede "' + code + '".');
+            errEl.textContent = (data.errorCode === 'ADMIN_PIN_REQUIRED')
+              ? 'Ingresa el PIN de 4 dígitos del Administrador.'
+              : (data.error || ('No se pudo activar la sede "' + code + '".'));
             errEl.style.display = 'block';
           }
           return;
@@ -598,6 +605,12 @@
           }
 
           if (errEl) errEl.style.display = 'none';
+          if (adminPin) {
+            const rememberEl = document.getElementById('rememberSessionCheck');
+            const remember = rememberEl ? rememberEl.checked : true;
+            await executeLoginSuccess(tenant, 'admin', null, null, remember);
+            return;
+          }
           await chooseTenantForLogin(tenant.id);
           return;
         }
