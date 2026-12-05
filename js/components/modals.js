@@ -333,4 +333,14 @@
 
     function closeAllModals() {
       document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
+      if (typeof inputDialogResolver === 'function') {
+        const resolver = inputDialogResolver;
+        inputDialogResolver = null;
+        resolver(null);
+      }
+      if (typeof confirmDialogResolver === 'function') {
+        const resolver = confirmDialogResolver;
+        confirmDialogResolver = null;
+        resolver(false);
+      }
     }

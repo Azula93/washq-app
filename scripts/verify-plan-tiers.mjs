@@ -992,3 +992,123 @@ test('F3 Security Hardening: deviceId/code allowlist, no inline onclick XSS, Exc
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v6.5.0 Audit Fixes: allowCajeroOrderEdit (Master->API), activateDevice PIN rate limit (429), and editTenant orgId cap (403)', async () => {
+  const dataFile = path.join(process.cwd(), 'data', 'licenses.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const prevContent = hadDataFile ? fs.readFileSync(dataFile, 'utf8') : null;
+  const suffix = Date.now();
+  const code = 'CAJPERM-' + suffix;
+  const orgCap = 'ORGCAP-' + suffix;
+
+  try {
+    // 1. Crear sede con allowCajeroOrderEdit: false -> expuesto en GET y activateDevice
+    let r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: {
+        action: 'createTenant',
+        code,
+        name: 'Permiso Cajero Test',
+        plan: 'elite',
+        adminPin: '7410',
+        cajeroPin: '8520',
+        allowCajeroOrderEdit: false
+      }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.tenant.allowCajeroOrderEdit, false);
+
+    r = makeRes();
+    await licensesHandler({ method: 'GET', headers: {}, query: { tenant: code } }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.allowCajeroOrderEdit, false);
+
+    // 2. Rate limiting en activateDevice: 5 intentos fallidos -> 6to devuelve 429 TOO_MANY_ATTEMPTS
+    for (let i = 0; i < 5; i++) {
+      r = makeRes();
+      await licensesHandler({
+        method: 'POST',
+        headers: { 'x-forwarded-for': '198.51.100.77' },
+        body: { action: 'activateDevice', code, deviceId: 'dev_rl_01', adminPin: '0000' }
+      }, r);
+      assert.equal(r.out.statusCode, 403);
+      assert.equal(r.out.body.errorCode, 'INVALID_ADMIN_PIN');
+    }
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { 'x-forwarded-for': '198.51.100.77' },
+      body: { action: 'activateDevice', code, deviceId: 'dev_rl_01', adminPin: '7410' }
+    }, r);
+    assert.equal(r.out.statusCode, 429);
+    assert.equal(r.out.body.errorCode, 'TOO_MANY_ATTEMPTS');
+
+    // Desde otra IP con PIN correcto sí activa y retorna allowCajeroOrderEdit: false
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { 'x-forwarded-for': '198.51.100.88' },
+      body: { action: 'activateDevice', code, deviceId: 'dev_rl_02', adminPin: '7410' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.allowCajeroOrderEdit, false);
+
+    // 3. Master vuelve a otorgar allowCajeroOrderEdit: true
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'editTenant', code, name: 'Permiso Cajero Test', plan: 'elite', allowCajeroOrderEdit: true }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.tenant.allowCajeroOrderEdit, true);
+
+    // 4. editTenant valida MAX_TENANTS_BY_PLAN al reasignar orgId
+    for (let i = 1; i <= 3; i++) {
+      r = makeRes();
+      await licensesHandler({
+        method: 'POST',
+        headers: { authorization: 'Bearer test-master-key' },
+        body: { action: 'createTenant', code: `${orgCap}-${i}`, orgId: orgCap, name: `Org ${i}`, plan: 'pro' }
+      }, r);
+      assert.equal(r.out.statusCode, 200);
+    }
+    const extraCode = `${orgCap}-EXTRA`;
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'createTenant', code: extraCode, name: 'Extra', plan: 'pro' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'editTenant', code: extraCode, name: 'Extra', plan: 'pro', orgId: orgCap }
+    }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'MAX_TENANTS_REACHED');
+  } finally {
+    if (hadDataFile && prevContent !== null) fs.writeFileSync(dataFile, prevContent, 'utf8');
+    else if (!hadDataFile && fs.existsSync(dataFile)) fs.unlinkSync(dataFile);
+  }
+});
+
+test('v6.5.0 Static Hardening: .vercelignore, clean non-demo washers, and sanitized sync meta', () => {
+  const vercelIgnore = fs.readFileSync(path.join(process.cwd(), '.vercelignore'), 'utf8');
+  for (const entry of ['data/', 'docs/', 'scripts/', '*_report.md', 'servidor_local.js']) {
+    assert.ok(vercelIgnore.includes(entry), `.vercelignore debe excluir ${entry}`);
+  }
+
+  const idbSrc = fs.readFileSync(path.join(process.cwd(), 'js/storage-idb.js'), 'utf8');
+  assert.ok(idbSrc.includes('delete copy.pin;'), 'extractMetaFromState debe eliminar washer.pin en texto plano');
+  assert.equal(/roles:\s*Array\.isArray\(stateObj\.roles\)/.test(idbSrc), false, 'extractMetaFromState no debe sincronizar roles legacy');
+
+  const stateSrc = fs.readFileSync(path.join(process.cwd(), 'js/state.js'), 'utf8');
+  assert.ok(stateSrc.includes("function canCurrentRoleEditOrders()"), 'js/state.js debe definir canCurrentRoleEditOrders()');
+  assert.ok(stateSrc.includes("t.id === 'cali-express'"), 'createDefaultAppState debe restringir DEFAULT_WASHERS solo a demo');
+});

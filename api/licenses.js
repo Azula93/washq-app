@@ -131,6 +131,7 @@ function rowToTenant(row) {
     seq: Number(row.seq) || 1,
     maxDevices: Number(row.max_devices) || getMaxDevicesForPlan(plan),
     washersConfig: Array.isArray(row.washers_config) ? row.washers_config : [],
+    allowCajeroOrderEdit: row.allow_cajero_order_edit !== false,
     firstActivatedAt: row.first_activated_at || null,
     createdAt: row.created_at || new Date().toISOString(),
     history: Array.isArray(row.history) ? row.history : []
@@ -153,6 +154,7 @@ function tenantToRow(t) {
     wash_type: washType,
     seq: Number(t.seq) || 1,
     max_devices: Number(t.maxDevices) || getMaxDevicesForPlan(plan),
+    allow_cajero_order_edit: t.allowCajeroOrderEdit !== false,
     washers_config: Array.isArray(t.washersConfig) ? t.washersConfig : [],
     first_activated_at: t.firstActivatedAt || null,
     created_at: t.createdAt || new Date().toISOString(),
@@ -489,6 +491,7 @@ function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers =
     status: tenant.status || 'active',
     orgId: tenant.orgId || tenant.code,
     washType,
+    allowCajeroOrderEdit: tenant.allowCajeroOrderEdit !== false,
     seq: Number(tenant.seq) || 1
   };
   if (includePinHashes) {
@@ -505,6 +508,52 @@ function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers =
     }));
   }
   return out;
+}
+
+const PIN_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const PIN_RATE_LIMIT_MAX_ATTEMPTS = 5;
+const pinAttemptTracker = new Map();
+
+function getClientIp(req) {
+  const xff = req.headers && (req.headers['x-forwarded-for'] || req.headers['X-Forwarded-For']);
+  if (typeof xff === 'string' && xff.trim()) {
+    return xff.split(',')[0].trim();
+  }
+  return (req.socket && req.socket.remoteAddress) || 'local';
+}
+
+function checkPinRateLimit(rateKey) {
+  const now = Date.now();
+  const rec = pinAttemptTracker.get(rateKey);
+  if (!rec) return { blocked: false };
+  if (now - rec.windowStart > PIN_RATE_LIMIT_WINDOW_MS) {
+    pinAttemptTracker.delete(rateKey);
+    return { blocked: false };
+  }
+  if (rec.count >= PIN_RATE_LIMIT_MAX_ATTEMPTS) {
+    const retryAfterSec = Math.max(1, Math.ceil((PIN_RATE_LIMIT_WINDOW_MS - (now - rec.windowStart)) / 1000));
+    return { blocked: true, retryAfterSec };
+  }
+  return { blocked: false };
+}
+
+function recordPinFailure(rateKey) {
+  const now = Date.now();
+  const rec = pinAttemptTracker.get(rateKey);
+  if (!rec || now - rec.windowStart > PIN_RATE_LIMIT_WINDOW_MS) {
+    pinAttemptTracker.set(rateKey, { count: 1, windowStart: now });
+  } else {
+    rec.count += 1;
+  }
+  if (pinAttemptTracker.size > 500) {
+    for (const [k, v] of pinAttemptTracker.entries()) {
+      if (now - v.windowStart > PIN_RATE_LIMIT_WINDOW_MS) pinAttemptTracker.delete(k);
+    }
+  }
+}
+
+function clearPinFailures(rateKey) {
+  pinAttemptTracker.delete(rateKey);
 }
 
 module.exports = async (req, res) => {
@@ -688,6 +737,18 @@ module.exports = async (req, res) => {
         const providedAdminPin = String(body.adminPin || '').trim();
 
         if (!(alreadyRegistered && tokenMatchesTenantDevice)) {
+          const pinRateKey = `${tenant.code}:${getClientIp(req)}`;
+          const rateCheck = checkPinRateLimit(pinRateKey);
+          if (rateCheck.blocked) {
+            res.setHeader('Retry-After', String(rateCheck.retryAfterSec));
+            return res.status(429).json({
+              ok: false,
+              errorCode: 'TOO_MANY_ATTEMPTS',
+              retryAfterSec: rateCheck.retryAfterSec,
+              error: `Demasiados intentos fallidos de PIN. Espera ${Math.ceil(rateCheck.retryAfterSec / 60)} min e intenta de nuevo.`
+            });
+          }
+
           if (!providedAdminPin) {
             if (tokenMatchesTenantDevice && !alreadyRegistered) {
               return res.status(403).json({
@@ -704,12 +765,14 @@ module.exports = async (req, res) => {
           }
           const expectedAdminPin = String(tenant.adminPin || '1234').trim();
           if (!verifyMasterKey(providedAdminPin, expectedAdminPin)) {
+            recordPinFailure(pinRateKey);
             return res.status(403).json({
               ok: false,
               errorCode: 'INVALID_ADMIN_PIN',
               error: 'PIN de Administrador incorrecto para esta sede.'
             });
           }
+          clearPinFailures(pinRateKey);
         }
 
         if (!alreadyRegistered && devices.length >= maxDevices) {
@@ -817,6 +880,7 @@ module.exports = async (req, res) => {
           washersConfig = norm.washers;
         }
 
+        const allowCajeroOrderEdit = body.allowCajeroOrderEdit !== undefined ? Boolean(body.allowCajeroOrderEdit) : true;
         const now = new Date().toISOString();
         const newTenant = {
           code,
@@ -829,6 +893,7 @@ module.exports = async (req, res) => {
           cajeroPin,
           orgId,
           washType,
+          allowCajeroOrderEdit,
           seq: 1,
           maxDevices: getMaxDevicesForPlan(plan),
           washersConfig,
@@ -922,6 +987,20 @@ module.exports = async (req, res) => {
           tenant.code = newCode;
         }
 
+        const targetOrgId = rawOrgId || tenant.code;
+        if (targetOrgId !== (tenant.orgId || code)) {
+          const orgSiblings = await repo.getTenantsByOrgId(targetOrgId);
+          const otherSiblings = orgSiblings.filter(s => s.code !== code && s.code !== tenant.code);
+          const maxTenants = MAX_TENANTS_BY_PLAN[newPlan] || 1;
+          if (otherSiblings.length >= maxTenants) {
+            return res.status(403).json({
+              ok: false,
+              errorCode: 'MAX_TENANTS_REACHED',
+              error: `El negocio "${targetOrgId}" ya alcanzó el límite de ${maxTenants} sede(s) para su plan.`
+            });
+          }
+        }
+
         if (body.washersConfig !== undefined) {
           const norm = normalizeWashersConfig(tenant.code, body.washersConfig, tenant.washersConfig);
           if (!norm.ok) {
@@ -938,8 +1017,11 @@ module.exports = async (req, res) => {
         tenant.maxDevices = getMaxDevicesForPlan(newPlan);
         tenant.adminPin = newAdminPin;
         tenant.cajeroPin = newCajeroPin;
-        tenant.orgId = rawOrgId || tenant.code;
+        tenant.orgId = targetOrgId;
         tenant.washType = newWashType;
+        if (body.allowCajeroOrderEdit !== undefined) {
+          tenant.allowCajeroOrderEdit = Boolean(body.allowCajeroOrderEdit);
+        }
         tenant.seq = (Number(tenant.seq) || 1) + 1;
 
         if (!Array.isArray(tenant.history)) tenant.history = [];

@@ -13,10 +13,11 @@ echo   EN LA PANTALLA APARECERA UN ENLACE QUE DICE "https://..."
 echo   ESCRIBE ESE ENLACE "https://..." EN TU CELULAR
 echo ============================================================
 echo.
-ssh -p 443 -o StrictHostKeyChecking=no -R0:localhost:3050 a.pinggy.io
+REM Nota de seguridad: accept-new confia en la clave inicial y rechaza cambios posteriores (evita MITM silencioso)
+ssh -p 443 -o StrictHostKeyChecking=accept-new -R0:localhost:3050 a.pinggy.io
 if %errorlevel% neq 0 (
     echo.
     echo Intentando por puerto 80...
-    ssh -o StrictHostKeyChecking=no -R0:localhost:3050 a.pinggy.io
+    ssh -o StrictHostKeyChecking=accept-new -R0:localhost:3050 a.pinggy.io
 )
 pause

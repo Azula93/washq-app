@@ -18,6 +18,7 @@ create table if not exists public.washq_licenses (
   seq integer not null default 1,
   max_devices integer not null default 2,
   washers_config jsonb not null default '[]'::jsonb,
+  allow_cajero_order_edit boolean not null default true,
   first_activated_at timestamptz,
   created_at timestamptz not null default now(),
   history jsonb not null default '[]'::jsonb
@@ -32,10 +33,8 @@ alter table public.washq_licenses add column if not exists wash_type text not nu
 alter table public.washq_licenses add column if not exists seq integer not null default 1;
 alter table public.washq_licenses add column if not exists max_devices integer not null default 2;
 alter table public.washq_licenses add column if not exists washers_config jsonb not null default '[]'::jsonb;
+alter table public.washq_licenses add column if not exists allow_cajero_order_edit boolean not null default true;
 alter table public.washq_licenses add column if not exists first_activated_at timestamptz;
-update public.washq_licenses set org_id = code where org_id = '' or org_id is null;
-update public.washq_licenses set wash_type = 'mixto' where wash_type is null or wash_type not in ('mixto', 'solo_motos', 'solo_carros');
-update public.washq_licenses set max_devices = case plan when 'elite' then 5 when 'pro' then 3 else 2 end;
 
 -- Tabla de dispositivos activados por sede (cupo: Básico 2, Turbo 3, Full 5)
 create table if not exists public.washq_devices (
@@ -78,8 +77,8 @@ create table if not exists public.washq_sync_orders (
   primary key (tenant_code, id)
 );
 
-create index if not exists idx_washq_sync_orders_cursor
-  on public.washq_sync_orders (tenant_code, server_updated_at);
+create index if not exists idx_washq_sync_orders_cursor_keyset
+  on public.washq_sync_orders (tenant_code, server_updated_at, id);
 
 create table if not exists public.washq_sync_expenses (
   tenant_code text not null references public.washq_licenses(code) on delete cascade,
@@ -91,8 +90,8 @@ create table if not exists public.washq_sync_expenses (
   primary key (tenant_code, id)
 );
 
-create index if not exists idx_washq_sync_expenses_cursor
-  on public.washq_sync_expenses (tenant_code, server_updated_at);
+create index if not exists idx_washq_sync_expenses_cursor_keyset
+  on public.washq_sync_expenses (tenant_code, server_updated_at, id);
 
 alter table public.washq_sync_meta enable row level security;
 alter table public.washq_sync_orders enable row level security;
@@ -102,16 +101,12 @@ grant all on table public.washq_sync_meta to service_role, postgres;
 grant all on table public.washq_sync_orders to service_role, postgres;
 grant all on table public.washq_sync_expenses to service_role, postgres;
 
--- Semilla inicial de ejemplo (CALI-01)
-insert into public.washq_licenses (code, name, city, owner_phone, plan, status, created_at, history)
-values (
-  'CALI-01',
-  'Autolavado Cali Express',
-  'Cali',
-  '315 555 1234',
-  'elite',
-  'active',
-  '2026-11-15T00:00:00.000Z',
-  '[{"date":"2026-11-15T00:00:00.000Z","action":"created","plan":"elite","note":"Cupo de Lanzamiento Fundador (Sistema Completo Desbloqueado)"}]'::jsonb
-)
-on conflict (code) do nothing;
+-- Normalización final de registros existentes (corre al final para asegurar consistencia)
+update public.washq_licenses set org_id = code where org_id = '' or org_id is null;
+update public.washq_licenses set wash_type = 'mixto' where wash_type is null or wash_type not in ('mixto', 'solo_motos', 'solo_carros');
+update public.washq_licenses set max_devices = case plan when 'elite' then 5 when 'pro' then 3 else 2 end;
+
+-- NOTA DE PRODUCCIÓN: La semilla demo CALI-01 ya no se inserta automáticamente
+-- para evitar credenciales por defecto (PIN 1234) en entornos de clientes reales.
+-- Si ya existía en una base previa y vas a entregar a producción, ejecuta:
+--   update public.washq_licenses set status = 'inactive' where code = 'CALI-01';

@@ -1,0 +1,15 @@
+# Archivos internos, herramientas locales y documentación excluidos del despliegue en Vercel
+data/
+docs/
+scripts/
+v2/
+.agent/
+servidor_local.js
+iniciar_pc.bat
+conectar_celular.bat
+README.md
+*_report.md
+concepts_brief.md
+design_draft.md
+.env
+.env.*

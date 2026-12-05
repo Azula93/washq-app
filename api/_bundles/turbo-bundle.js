@@ -32,15 +32,17 @@
       label = 'vs mes anterior';
     }
 
+    const getOrderAccountingTs = (o) => (o && o.status === 'entregado' && o.completedAt) ? o.completedAt : (o ? (o.createdAt || 0) : 0);
+
     const currentOrders = (appState.orders || []).filter(o => {
       if (o.deleted) return false;
-      const time = o.createdAt || 0;
+      const time = getOrderAccountingTs(o);
       return isOrderCollected(o) && time >= currentStart && time <= currentEnd;
     });
 
     const prevOrders = (appState.orders || []).filter(o => {
       if (o.deleted) return false;
-      const time = o.createdAt || 0;
+      const time = getOrderAccountingTs(o);
       return isOrderCollected(o) && time >= prevStart && time <= prevEnd;
     });
 
@@ -525,10 +527,10 @@
 
     let csv = 'Tipo;Concepto / Placa;Monto COP;Metodo / Categoria\n';
     todayOrders.forEach(o => {
-      csv += `Ingreso;"${o.plate} - ${o.serviceName}";${o.price};${resolvePaymentMethodName(o.paymentMethod)}\n`;
+      csv += `Ingreso;"${escapeCsvCell((o.plate || '') + ' - ' + (o.serviceName || ''))}";${Number(o.price) || 0};"${escapeCsvCell(resolvePaymentMethodName(o.paymentMethod))}"\n`;
     });
     todayExpenses.forEach(e => {
-      csv += `Gasto;"${e.desc || e.concept || ''}";-${e.amount};${e.category}\n`;
+      csv += `Gasto;"${escapeCsvCell(e.desc || e.concept || '')}";-${Number(e.amount) || 0};"${escapeCsvCell(e.category || '')}"\n`;
     });
     downloadCSV(csv, 'Cuadre_Caja_WashQ.csv');
   }
@@ -574,7 +576,7 @@
 
   function exportBackupJSON() {
     const backupPayload = {
-      appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0',
+      appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.5.0',
       exportedAt: new Date().toISOString(),
       config: appState.config,
       services: appState.services,
@@ -624,17 +626,18 @@
               });
             const sanitizeConfig = (rawCfg) => {
               if (!rawCfg || typeof rawCfg !== 'object' || Array.isArray(rawCfg)) return {};
-              const allowed = ['businessName', 'address', 'phone', 'ownerPhone', 'footerText', 'lockTimeoutMinutes', 'washType'];
+              const allowed = ['businessName', 'address', 'phone', 'ownerPhone', 'footerText', 'lockTimeoutMinutes', 'printerWidth', 'allowCajeroOrderEdit'];
               const out = {};
               allowed.forEach(k => { if (Object.prototype.hasOwnProperty.call(rawCfg, k)) out[k] = rawCfg[k]; });
               return out;
             };
             const currentTenantId = activeTenant ? activeTenant.id : appState.tenantId;
             const currentRole = appState.currentRole;
+            const currentPrinterWidth = appState.config && appState.config.printerWidth ? appState.config.printerWidth : '58';
             const base = typeof createDefaultAppState === 'function' ? createDefaultAppState(activeTenant) : { ...appState };
             appState = {
               ...base,
-              config: { ...base.config, ...sanitizeConfig(parsed.config) },
+              config: { ...base.config, ...sanitizeConfig(parsed.config), printerWidth: currentPrinterWidth },
               services: sanitizeList(parsed.services, 's'),
               washers: Array.isArray(parsed.washers) ? sanitizeList(parsed.washers, 'w') : base.washers,
               paymentMethods: Array.isArray(parsed.paymentMethods) ? sanitizeList(parsed.paymentMethods, 'pm') : base.paymentMethods,
@@ -648,6 +651,9 @@
               currentRole: currentRole
             };
             await saveToStorage({ type: 'full' });
+            if (syncClient && typeof syncClient.scheduleSyncSoon === 'function') {
+              syncClient.scheduleSyncSoon(300);
+            }
             renderAllViews();
             showToast('Copia de seguridad restaurada exitosamente.', 'success');
           }
@@ -787,7 +793,11 @@
     function mergePulledIntoAppState(data, pendingOrderIds, pendingExpenseIds, skipMeta) {
       if (data.meta && data.meta.payload && !skipMeta) {
         const m = data.meta.payload;
-        if (m.config && typeof m.config === 'object') appState.config = { ...appState.config, ...m.config };
+        const localPrinterWidth = appState.config && appState.config.printerWidth;
+        if (m.config && typeof m.config === 'object') {
+          appState.config = { ...appState.config, ...m.config };
+          if (localPrinterWidth) appState.config.printerWidth = localPrinterWidth;
+        }
         if (Array.isArray(m.services)) appState.services = m.services;
         if (Array.isArray(m.washers)) appState.washers = m.washers;
         if (Array.isArray(m.paymentMethods)) appState.paymentMethods = m.paymentMethods;

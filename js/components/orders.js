@@ -4,7 +4,10 @@
  */
 
     function openEditOrderModal(orderId) {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
+      const canEdit = typeof canCurrentRoleEditOrders === 'function'
+        ? canCurrentRoleEditOrders()
+        : (appState.currentRole === 'admin');
+      if (!canEdit) {
         showToast('Acceso restringido: no tienes permisos para editar órdenes.', 'error');
         return;
       }
@@ -67,17 +70,24 @@
       const service = appState.services.find(s => s.id === sId);
       if (service) {
         document.getElementById('editOrderPrice').value = service.price;
-        let comm = service.commType === 'porcentaje' ? (service.price * service.commVal / 100) : service.commVal;
+        let comm = service.commType === 'porcentaje' ? Math.round(service.price * service.commVal / 100) : service.commVal;
         document.getElementById('editOrderCommission').value = comm;
       }
     }
 
     function saveOrderEdits() {
+      const canEdit = typeof canCurrentRoleEditOrders === 'function'
+        ? canCurrentRoleEditOrders()
+        : (appState.currentRole === 'admin');
+      if (!canEdit) {
+        showToast('Acceso restringido: no tienes permisos para modificar órdenes.', 'error');
+        return;
+      }
       const orderId = document.getElementById('editOrderId').value;
       const order = appState.orders.find(o => o.id === orderId);
       if (!order) return;
 
-      const plate = document.getElementById('editOrderPlate').value.trim();
+      const plate = document.getElementById('editOrderPlate').value.trim().toUpperCase();
       if (!plate) { alert('La placa no puede estar vacía'); return; }
 
       const sId = document.getElementById('editOrderServiceSelect').value;
@@ -123,7 +133,10 @@
     }
 
     async function deleteOrderById(orderId) {
-      if (appState.currentRole === 'operario' || appState.currentRole === 'lavador') {
+      const canEdit = typeof canCurrentRoleEditOrders === 'function'
+        ? canCurrentRoleEditOrders()
+        : (appState.currentRole === 'admin');
+      if (!canEdit) {
         showToast('Acceso restringido: no tienes permisos para eliminar órdenes.', 'error');
         return;
       }
@@ -273,7 +286,7 @@
 
       let commVal = 0;
       if (service.commType === 'porcentaje') {
-        commVal = (service.price * service.commVal) / 100;
+        commVal = Math.round((service.price * service.commVal) / 100);
       } else {
         commVal = Number(service.commVal || 0);
       }
@@ -333,8 +346,23 @@
         const opt = document.createElement('option');
         opt.value = pm.id;
         opt.textContent = pm.name;
+        if (order.paymentMethod && typeof matchesPaymentMethod === 'function' && matchesPaymentMethod(order.paymentMethod, pm)) {
+          opt.selected = true;
+        } else if (order.paymentMethod && pm.id === order.paymentMethod) {
+          opt.selected = true;
+        }
         pmSelect.appendChild(opt);
       });
+
+      const paidNotice = document.getElementById('checkoutPaidNotice');
+      if (paidNotice) {
+        if (order.paymentMethod) {
+          paidNotice.textContent = `✓ Esta orden ya fue pagada al ingreso (${resolvePaymentMethodName(order.paymentMethod)}). Puedes confirmar la entrega sin cambiar el medio de pago.`;
+          paidNotice.style.display = 'block';
+        } else {
+          paidNotice.style.display = 'none';
+        }
+      }
 
       openModal('modalCheckout');
     }

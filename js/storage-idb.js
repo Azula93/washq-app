@@ -233,14 +233,21 @@ function normalizeExpenseRecord(tenantId, expense) {
 }
 
 function extractMetaFromState(tenantId, stateObj, existingMigratedAt = null) {
+  const cleanWashers = Array.isArray(stateObj.washers)
+    ? stateObj.washers.map(w => {
+        if (!w || typeof w !== 'object') return w;
+        const copy = { ...w };
+        delete copy.pin;
+        return copy;
+      })
+    : [];
   return {
     tenantId,
     config: stateObj.config || {},
     services: Array.isArray(stateObj.services) ? stateObj.services : [],
-    washers: Array.isArray(stateObj.washers) ? stateObj.washers : [],
+    washers: cleanWashers,
     paymentMethods: Array.isArray(stateObj.paymentMethods) ? stateObj.paymentMethods : [],
     expenseCategories: Array.isArray(stateObj.expenseCategories) ? stateObj.expenseCategories : [],
-    roles: Array.isArray(stateObj.roles) ? stateObj.roles : [],
     nextTicketNumber: Number(stateObj.nextTicketNumber) || 1,
     updatedAt: Date.now(),
     localStorageMigratedAt: existingMigratedAt || null
@@ -561,20 +568,62 @@ async function performIdbWrite(tenantId, hint, snap, syncEnabled, now) {
     return;
   }
 
-  // Escritura completa ('full')
+  // Escritura completa ('full'): limpiar registros previos del tenant antes de reescribir
   const tx = washqIdb.transaction(['meta', 'orders', 'expenses', 'sync_queue'], 'readwrite');
-  if (snap.meta) tx.objectStore('meta').put(snap.meta);
   const ordersStore = tx.objectStore('orders');
   const expStore = tx.objectStore('expenses');
   const qStore = tx.objectStore('sync_queue');
 
+  const clearStoreByTenant = (store) => new Promise((resolve) => {
+    try {
+      const idx = store.index('by_tenant');
+      const req = idx.openCursor(IDBKeyRange.only(tenantId));
+      req.onsuccess = (ev) => {
+        const cursor = ev.target.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        } else {
+          resolve();
+        }
+      };
+      req.onerror = () => resolve();
+    } catch (e) {
+      resolve();
+    }
+  });
+
+  await Promise.all([clearStoreByTenant(ordersStore), clearStoreByTenant(expStore)]);
+
+  if (snap.meta) tx.objectStore('meta').put(snap.meta);
+
   const ordersList = snap.orders || [];
   for (let i = 0; i < ordersList.length; i++) {
     ordersStore.put(ordersList[i]);
+    if (syncEnabled) {
+      qStore.add({
+        tenantId,
+        entityType: 'order',
+        entityId: ordersList[i].id,
+        payload: ordersList[i],
+        deleted: Boolean(ordersList[i].deleted),
+        clientUpdatedAt: Number(ordersList[i].updatedAt) || now
+      });
+    }
   }
   const expList = snap.expenses || [];
   for (let i = 0; i < expList.length; i++) {
     expStore.put(expList[i]);
+    if (syncEnabled) {
+      qStore.add({
+        tenantId,
+        entityType: 'expense',
+        entityId: expList[i].id,
+        payload: expList[i],
+        deleted: Boolean(expList[i].deleted),
+        clientUpdatedAt: Number(expList[i].updatedAt) || now
+      });
+    }
   }
   if (syncEnabled && snap.meta) {
     qStore.add({

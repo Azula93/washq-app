@@ -214,7 +214,17 @@
           if (installBtn) installBtn.style.display = 'none';
         });
       } else {
-        alert('Para instalar WashQ en tu dispositivo:\n\n• En Android / Chrome: Toca el menú (3 puntos) y presiona "Instalar aplicación" o "Añadir a pantalla de inicio".\n• En iPhone / Safari: Toca el botón Compartir y presiona "Añadir a la pantalla de inicio".\n• En PC / Windows: Toca el icono de instalación en la barra de direcciones del navegador.');
+        if (typeof showConfirmDialog === 'function') {
+          showConfirmDialog({
+            title: 'Instalar WashQ en tu dispositivo',
+            message: '• Android / Chrome: Menú (3 puntos) → "Instalar aplicación".\n• iPhone / Safari: Botón Compartir → "Añadir a la pantalla de inicio".\n• PC / Windows: Icono de instalación en la barra de direcciones.',
+            confirmText: 'Entendido',
+            cancelText: 'Cerrar',
+            type: 'primary'
+          });
+        } else {
+          showToast('Usa el menú del navegador → "Instalar aplicación" o "Añadir a pantalla de inicio".', 'info', 6000);
+        }
       }
     }
 
@@ -240,7 +250,7 @@
       }
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js?v=6.4.7')
+        navigator.serviceWorker.register('./sw.js?v=6.5.0')
           .then((reg) => {
             console.log('[WashQ PWA] Service Worker registrado en alcance:', reg.scope);
             reg.update();

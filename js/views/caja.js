@@ -35,6 +35,16 @@
       document.getElementById('cajaTotalGastos').textContent = formatCOP(totalGastos);
       document.getElementById('cajaNeto').textContent = formatCOP(neto);
 
+      const cashHintEl = document.getElementById('cajaEfectivoCajonHint');
+      if (cashHintEl) {
+        const efectivoMethods = (appState.paymentMethods || []).filter(pm => getPaymentMethodMeta(pm).key === 'efectivo');
+        const efectivoCobrado = todayCollectedOrders
+          .filter(o => o.paymentMethod && efectivoMethods.some(pm => matchesPaymentMethod(o.paymentMethod, pm)))
+          .reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+        const efectivoCajon = efectivoCobrado - totalComisiones - totalGastos;
+        cashHintEl.textContent = `Efectivo físico en cajón: ${formatCOP(efectivoCajon)}`;
+      }
+
       const pmContainer = document.getElementById('cajaPaymentMethodsBreakdown');
       if (pmContainer) {
         pmContainer.innerHTML = '';

@@ -234,6 +234,10 @@
             if (data.adminPinHash) { activeTenant.adminPinHash = data.adminPinHash; delete activeTenant.adminPin; tenantChanged = true; }
             if (data.cajeroPinHash) { activeTenant.cajeroPinHash = data.cajeroPinHash; delete activeTenant.cajeroPin; tenantChanged = true; }
             if (data.orgId) { activeTenant.orgId = data.orgId; tenantChanged = true; }
+            if (typeof data.allowCajeroOrderEdit === 'boolean' && activeTenant.allowCajeroOrderEdit !== data.allowCajeroOrderEdit) {
+              activeTenant.allowCajeroOrderEdit = data.allowCajeroOrderEdit;
+              tenantChanged = true;
+            }
             if (PLAN_TIERS[planId] && PLAN_TIERS[planId].allowWasherEdit === false && Array.isArray(data.washers) && data.washers.length > 0) {
               appState.washers = data.washers;
               tenantChanged = true;
@@ -560,6 +564,9 @@
             tenant.orgId = data.orgId || tenant.orgId || tenant.code;
             tenant.washType = remoteWashType;
             tenant.plan = remotePlan;
+            if (typeof data.allowCajeroOrderEdit === 'boolean') {
+              tenant.allowCajeroOrderEdit = data.allowCajeroOrderEdit;
+            }
           } else {
             tenant = {
               id: 't_' + code.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
@@ -574,7 +581,8 @@
               adminPinHash: data.adminPinHash || '',
               cajeroPinHash: data.cajeroPinHash || '',
               washType: remoteWashType,
-              plan: remotePlan
+              plan: remotePlan,
+              allowCajeroOrderEdit: data.allowCajeroOrderEdit !== false
             };
             tenantsRegistry.push(tenant);
           }
@@ -901,7 +909,22 @@
         (Date.now() - lastActivatedTenantCodeAt.ts) < 15000;
       if (!recentlyActivated) {
         checkSystemLicenseWithServer(false);
+      } else if (isMultiSedeEnabled()) {
+        syncSiblingOrgTenants(tenant.code);
       }
+    }
+
+    function canCurrentRoleEditOrders() {
+      const role = appState.currentRole;
+      if (role === 'admin') return true;
+      if (role === 'cajero') {
+        const masterAllowed = activeTenant ? (activeTenant.allowCajeroOrderEdit !== false) : true;
+        const adminAllowed = (appState.config && typeof appState.config.allowCajeroOrderEdit === 'boolean')
+          ? appState.config.allowCajeroOrderEdit
+          : true;
+        return masterAllowed && adminAllowed;
+      }
+      return false;
     }
 
     
@@ -1019,11 +1042,7 @@
       if (!container || !multiAllowed) return;
       container.innerHTML = '';
 
-      const btnNuevaSede = document.getElementById('btnNuevaSede');
       const visibleTenants = getOrgTenants();
-      if (btnNuevaSede) {
-        btnNuevaSede.style.display = 'none';
-      }
 
       const subTitle = document.getElementById('sedesSectionSubtitle');
       if (subTitle) {
@@ -1133,6 +1152,16 @@
         window.WashQBundles.pro.syncClient.stop();
       }
       clearActiveSession();
+      const hasLocalToken = typeof getVerifiedLicenseToken === 'function' && Boolean(getVerifiedLicenseToken(target.code));
+      const hasPinHash = Boolean(target.adminPinHash);
+      if (!hasLocalToken || !hasPinHash) {
+        showAuthScreen();
+        const codeInput = document.getElementById('tenantCodeInput');
+        if (codeInput) codeInput.value = target.code;
+        showToast('Ingresa el PIN de Administrador para activar ' + target.name + ' en este equipo.', 'info');
+        submitTenantCode();
+        return;
+      }
       const authScreen = document.getElementById('authScreen');
       const appShell = document.getElementById('appShell');
       if (authScreen) authScreen.style.display = 'flex';
@@ -1206,7 +1235,9 @@
           washType: washType
         },
         services: initialServices,
-        washers: DEFAULT_WASHERS.map(w => ({ ...w })),
+        washers: (!t || t.id === 'cali-express' || String(t.code || '').toUpperCase() === 'CALI-01')
+          ? DEFAULT_WASHERS.map(w => ({ ...w }))
+          : [],
         paymentMethods: initialPayments,
         expenseCategories: initialCategories,
         roles: DEFAULT_ROLES.map(r => ({ ...r })),

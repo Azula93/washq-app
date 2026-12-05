@@ -2679,3 +2679,37 @@
         opacity: 1 !important;
       }
     }
+
+    /* ==========================================================================
+       ACCESIBILIDAD: FOCUS VISIBLE Y MOVIMIENTO REDUCIDO
+       ========================================================================== */
+    :focus-visible {
+      outline: 2px solid var(--accent-primary);
+      outline-offset: 2px;
+    }
+
+    button:focus:not(:focus-visible),
+    a:focus:not(:focus-visible) {
+      outline: none;
+    }
+
+    @media (max-width: 480px) {
+      .mob-nav-btn {
+        font-size: 0.6rem;
+        gap: 2px;
+        padding: 0 1px;
+      }
+      .mob-nav-btn svg {
+        width: 18px;
+        height: 18px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }

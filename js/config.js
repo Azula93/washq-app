@@ -3,9 +3,9 @@
  * Define los planes de licencia, tenants iniciales, catálogo y estructura base de appState.
  */
 
-const WASHQ_APP_VERSION = 'v6.4.7';
-const WASHQ_BUILD_DATE = '02-Dic-2026';
-const WASHQ_CACHE_ID = 'washq-core-v6.4.7';
+const WASHQ_APP_VERSION = 'v6.5.0';
+const WASHQ_BUILD_DATE = '05-Dic-2026';
+const WASHQ_CACHE_ID = 'washq-core-v6.5.0';
 
 const DEFAULT_TENANTS = [
       {
@@ -119,14 +119,15 @@ const DEFAULT_TENANTS = [
 
 
     const DEFAULT_CONFIG = {
-      businessName: 'WASHQ &bull; AUTOLAVADO EXPRESS',
+      businessName: 'WASHQ • AUTOLAVADO EXPRESS',
       address: 'Calle 5 # 38-20, Cali - Valle',
       phone: '317 015 4654',
       ownerPhone: '315 555 1234',
       footerText: '¡Gracias por su visita! Cuidamos su vehículo.',
       lockTimeoutMinutes: 5,
       washType: 'mixto',
-      printerWidth: '58'
+      printerWidth: '58',
+      allowCajeroOrderEdit: true
     };
 
     const DEFAULT_SERVICES = [

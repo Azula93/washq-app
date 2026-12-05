@@ -165,8 +165,10 @@
     };
 
     function isOrderToday(o) {
-      if (!o || !o.createdAt) return false;
-      const d = new Date(o.createdAt);
+      if (!o) return false;
+      const refTs = (o.status === 'entregado' && o.completedAt) ? o.completedAt : o.createdAt;
+      if (!refTs) return false;
+      const d = new Date(refTs);
       const now = new Date();
       return d.getFullYear() === now.getFullYear() &&
              d.getMonth() === now.getMonth() &&
@@ -285,7 +287,11 @@
     function getWhatsAppLink(order) {
       const cleanPhone = (order.phone || '').replace(/\D/g, '');
       const fullPhone = cleanPhone.startsWith('57') ? cleanPhone : '57' + cleanPhone;
-      const msg = encodeURIComponent(`¡Hola! Tu vehículo con placa *${order.plate}* ya está listo en *${appState.config.businessName}*. Total a pagar: *${formatCOP(order.price)}*. ¡Te esperamos!`);
+      const cleanBizName = String((appState.config && appState.config.businessName) || 'WashQ').replace(/&bull;/g, '•');
+      const paymentText = order.paymentMethod
+        ? `Estado: *PAGADO (${resolvePaymentMethodName(order.paymentMethod)})*`
+        : `Total a pagar: *${formatCOP(order.price)}*`;
+      const msg = encodeURIComponent(`¡Hola! Tu vehículo con placa *${order.plate}* ya está listo en *${cleanBizName}*. ${paymentText}. ¡Te esperamos!`);
       return `https://wa.me/${fullPhone}?text=${msg}`;
     }
 

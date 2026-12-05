@@ -159,7 +159,7 @@
           </div>
           <div class="washer-stats-row">
             <div>
-              <span class="caja-stat-label">Autos Lavados</span>
+              <span class="caja-stat-label">Vehículos Lavados</span>
               <div class="table-num">${washerOrders.length}</div>
             </div>
             <div>

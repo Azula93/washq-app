@@ -353,6 +353,24 @@
         lockSel.value = String(timeout);
       }
 
+      const cajeroPermGroup = document.getElementById('configCajeroOrderEditGroup');
+      const cajeroPermSel = document.getElementById('configAllowCajeroOrderEdit');
+      const cajeroPermHint = document.getElementById('configCajeroOrderEditHint');
+      if (cajeroPermGroup) {
+        cajeroPermGroup.style.display = plan.allowCajero === false ? 'none' : '';
+      }
+      if (cajeroPermSel) {
+        const masterLocked = Boolean(activeTenant && activeTenant.allowCajeroOrderEdit === false);
+        const effectiveVal = !masterLocked && (appState.config.allowCajeroOrderEdit !== false);
+        cajeroPermSel.value = effectiveVal ? 'true' : 'false';
+        cajeroPermSel.disabled = masterLocked;
+        if (cajeroPermHint) {
+          cajeroPermHint.textContent = masterLocked
+            ? 'Revocado desde la Consola Master de Kodiquett. Solicita reactivación a soporte.'
+            : 'Controla si el Cajero puede editar precios/comisiones o eliminar órdenes.';
+        }
+      }
+
       const backupSec = document.getElementById('configBackupSection');
       if (backupSec) {
         backupSec.style.display = plan.allowBackup === false ? 'none' : '';
@@ -418,6 +436,10 @@
       const lockSel = document.getElementById('configLockTimeout');
       if (lockSel && plan.allowInactivityLock === true) {
         appState.config.lockTimeoutMinutes = Number(lockSel.value);
+      }
+      const cajeroPermSel = document.getElementById('configAllowCajeroOrderEdit');
+      if (cajeroPermSel && !(activeTenant && activeTenant.allowCajeroOrderEdit === false)) {
+        appState.config.allowCajeroOrderEdit = cajeroPermSel.value === 'true';
       }
 
       saveToStorage({ type: 'meta' });

@@ -668,6 +668,14 @@
         Cada operario tiene su propio PIN personal individual (para que no vean las ganancias de otros).
       </div>
 
+      <div class="form-group" id="newTenantCajeroPermGroup">
+        <label class="form-label">Permisos del Cajero en Órdenes</label>
+        <select id="newTenantAllowCajeroOrderEdit" class="form-select">
+          <option value="true" selected>Permitido (Admin puede otorgar o revocar)</option>
+          <option value="false">Revocado desde Master (solo Admin edita/elimina)</option>
+        </select>
+      </div>
+
       <div id="newTenantBasicWashersSection" style="display: none; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; margin-bottom: 14px;">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
           <label class="form-label" style="margin: 0; color: var(--text-main);">Operarios Plan Básico (máx. 3)</label>
@@ -779,6 +787,14 @@
       </div>
       <div id="editTenantOperarioPinNote" style="font-size: 0.73rem; color: var(--text-muted); margin-top: -6px; margin-bottom: 12px;">
         Cada operario tiene su propio PIN personal individual (gestionado en Liquidación de Operarios en Turbo/Full, o aquí en Plan Básico).
+      </div>
+
+      <div class="form-group" id="editTenantCajeroPermGroup">
+        <label class="form-label">Permisos del Cajero en Órdenes</label>
+        <select id="editTenantAllowCajeroOrderEdit" class="form-select">
+          <option value="true">Permitido (Admin puede otorgar o revocar)</option>
+          <option value="false">Revocado desde Master (solo Admin edita/elimina)</option>
+        </select>
       </div>
 
       <div id="editTenantBasicWashersSection" style="display: none; background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; margin-bottom: 14px;">
@@ -970,8 +986,19 @@
     function loadMasterData() {
       if (!activeMasterKey) return;
       fetch('/api/licenses', { headers: authHeaders() })
-        .then(r => r.json())
-        .then(data => {
+        .then(async r => {
+          let data = null;
+          try { data = await r.json(); } catch (e) {}
+          return { status: r.status, data };
+        })
+        .then(({ status, data }) => {
+          if (status === 401 || status === 403) {
+            activeMasterKey = '';
+            sessionStorage.removeItem('washq_master_key');
+            document.getElementById('modalAuthMaster').classList.add('active');
+            showMasterToast('Sesión Master expirada o clave actualizada. Ingresa nuevamente.', 'warning');
+            return;
+          }
           if (data && data.ok) {
             tenantsData = data.tenants || {};
             document.getElementById('statTotal').textContent = data.stats.total || 0;
@@ -979,7 +1006,14 @@
             document.getElementById('statPro').textContent = data.stats.pro || 0;
             document.getElementById('statExpress').textContent = data.stats.express || 0;
             renderTable();
+          } else {
+            showMasterToast((data && data.error) || 'Error cargando registro de clientes.', 'error');
           }
+        })
+        .catch(() => {
+          const tbody = document.getElementById('tenantsTableBody');
+          if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: #F87171; padding: 24px;">No se pudo conectar con /api/licenses. Verifica tu conexión.</td></tr>';
+          showMasterToast('Error de red al consultar /api/licenses.', 'error');
         });
     }
 
@@ -1230,16 +1264,19 @@
         } else {
           showMasterToast((res && res.error) || 'Clave maestra incorrecta o error al actualizar plan', 'error');
         }
-      });
+      })
+      .catch(() => showMasterToast('Error de red al actualizar el plan.', 'error'));
     }
 
     function toggleMasterCajeroPinFields(mode) {
       const planEl = document.getElementById(mode === 'new' ? 'newTenantPlan' : 'editTenantPlan');
       const gridEl = document.getElementById(mode === 'new' ? 'newTenantPinsGrid' : 'editTenantPinsGrid');
       const cajeroGrp = document.getElementById(mode === 'new' ? 'newTenantCajeroPinGroup' : 'editTenantCajeroPinGroup');
+      const cajeroPermGrp = document.getElementById(mode === 'new' ? 'newTenantCajeroPermGroup' : 'editTenantCajeroPermGroup');
       const basicWashersSec = document.getElementById(mode === 'new' ? 'newTenantBasicWashersSection' : 'editTenantBasicWashersSection');
       const isBasic = planEl && planEl.value === 'express';
       if (cajeroGrp) cajeroGrp.style.display = isBasic ? 'none' : '';
+      if (cajeroPermGrp) cajeroPermGrp.style.display = isBasic ? 'none' : '';
       if (gridEl) gridEl.style.gridTemplateColumns = isBasic ? '1fr' : '1fr 1fr';
       if (basicWashersSec) basicWashersSec.style.display = isBasic ? 'block' : 'none';
     }
@@ -1377,6 +1414,8 @@
       document.getElementById('newTenantCajeroPin').value = cajeroPin;
       document.getElementById('newTenantOrgId').value = '';
       document.getElementById('newTenantNote').value = '';
+      const newCajPerm = document.getElementById('newTenantAllowCajeroOrderEdit');
+      if (newCajPerm) newCajPerm.value = 'true';
       renderMasterBasicWashersList('new', [
         { id: 'w_1', name: 'Operario 1', phone: '', pin: washerPin, active: true }
       ]);
@@ -1411,6 +1450,9 @@
         return;
       }
 
+      const allowCajeroEl = document.getElementById('newTenantAllowCajeroOrderEdit');
+      const allowCajeroOrderEdit = allowCajeroEl ? (allowCajeroEl.value === 'true') : true;
+
       const payload = {
         action: 'createTenant',
         code,
@@ -1420,7 +1462,8 @@
         plan,
         washType,
         adminPin,
-        cajeroPin: plan === 'express' ? '0000' : cajeroPin,
+        cajeroPin,
+        allowCajeroOrderEdit,
         orgId,
         note
       };
@@ -1447,7 +1490,8 @@
         } else {
           showMasterToast((res && res.error) || 'Error al registrar autolavado', 'error');
         }
-      });
+      })
+      .catch(() => showMasterToast('Error de red al registrar autolavado.', 'error'));
     }
 
     function openEditTenantModal(code) {
@@ -1464,6 +1508,8 @@
       document.getElementById('editTenantStatus').value = t.status || 'active';
       document.getElementById('editTenantAdminPin').value = t.adminPin || '1234';
       document.getElementById('editTenantCajeroPin').value = t.cajeroPin || '0000';
+      const editCajPerm = document.getElementById('editTenantAllowCajeroOrderEdit');
+      if (editCajPerm) editCajPerm.value = t.allowCajeroOrderEdit === false ? 'false' : 'true';
       document.getElementById('editTenantOrgId').value = (t.orgId && t.orgId !== t.code) ? t.orgId : '';
       document.getElementById('editTenantNote').value = '';
       renderMasterBasicWashersList('edit', Array.isArray(t.washersConfig) ? t.washersConfig : []);
@@ -1484,6 +1530,8 @@
       const cajeroPin = document.getElementById('editTenantCajeroPin').value.trim() || '0000';
       const orgId = document.getElementById('editTenantOrgId').value.trim().toUpperCase();
       const note = document.getElementById('editTenantNote').value.trim() || 'Datos corregidos en Consola Master';
+      const editCajPerm = document.getElementById('editTenantAllowCajeroOrderEdit');
+      const allowCajeroOrderEdit = editCajPerm ? (editCajPerm.value === 'true') : true;
 
       if (!newCode || !name) {
         showMasterToast('El código y el nombre del autolavado son obligatorios.', 'warning');
@@ -1505,7 +1553,8 @@
         washType,
         status,
         adminPin,
-        cajeroPin: plan === 'express' ? '0000' : cajeroPin,
+        cajeroPin,
+        allowCajeroOrderEdit,
         orgId,
         note
       };
@@ -1532,7 +1581,8 @@
         } else {
           showMasterToast((res && res.error) || 'Error al actualizar autolavado', 'error');
         }
-      });
+      })
+      .catch(() => showMasterToast('Error de red al actualizar autolavado.', 'error'));
     }
 
     async function deleteTenantFromModal() {
@@ -1563,7 +1613,8 @@
         } else {
           showMasterToast((res && res.error) || 'Error al eliminar autolavado', 'error');
         }
-      });
+      })
+      .catch(() => showMasterToast('Error de red al eliminar autolavado.', 'error'));
     }
 
     // Auto-login si ya tenía sesión activa
