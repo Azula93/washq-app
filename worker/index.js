@@ -33,7 +33,8 @@ async function runNodeHandler(handler, request, env) {
   request.headers.forEach((value, key) => {
     headersObj[key.toLowerCase()] = value;
   });
-  if (!headersObj['x-forwarded-for'] && headersObj['cf-connecting-ip']) {
+  // En Cloudflare, cf-connecting-ip es autoritativo: sobrescribir siempre x-forwarded-for para impedir spoofing
+  if (headersObj['cf-connecting-ip']) {
     headersObj['x-forwarded-for'] = headersObj['cf-connecting-ip'];
   }
   if (!headersObj.host) {
@@ -45,9 +46,23 @@ async function runNodeHandler(handler, request, env) {
     query[key] = value;
   });
 
+  const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
   let body = undefined;
   if (request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS') {
+    const contentLen = Number(headersObj['content-length'] || 0);
+    if (contentLen > MAX_BODY_BYTES) {
+      return new Response(JSON.stringify({ ok: false, errorCode: 'PAYLOAD_TOO_LARGE', error: 'Cuerpo de solicitud excede el límite permitido (1 MB).' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store' }
+      });
+    }
     const rawText = await request.text();
+    if (rawText.length > MAX_BODY_BYTES) {
+      return new Response(JSON.stringify({ ok: false, errorCode: 'PAYLOAD_TOO_LARGE', error: 'Cuerpo de solicitud excede el límite permitido (1 MB).' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store' }
+      });
+    }
     if (rawText) {
       try {
         body = JSON.parse(rawText);
@@ -67,6 +82,7 @@ async function runNodeHandler(handler, request, env) {
     body,
     socket: { remoteAddress: headersObj['cf-connecting-ip'] || 'cloudflare' },
     _d1: env.DB || null,
+    _isCloudflareWorker: true,
     _bundles: PRELOADED_BUNDLES
   };
 

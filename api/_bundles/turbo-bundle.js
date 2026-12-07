@@ -619,7 +619,7 @@
         if (typeof getPendingSyncOps === 'function') {
           let pending = await getPendingSyncOps(tenantId);
           while (pending.length > 0) {
-            const batch = pending.slice(0, 100);
+            const batch = pending.slice(0, 35);
             const resp = await fetch('/api/sync', {
               method: 'POST',
               headers: {

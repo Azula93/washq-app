@@ -629,6 +629,10 @@ const PIN_RATE_LIMIT_MAX_ATTEMPTS = 5;
 const pinAttemptTracker = new Map();
 
 function getClientIp(req) {
+  const cfIp = req.headers && (req.headers['cf-connecting-ip'] || req.headers['CF-Connecting-IP']);
+  if (typeof cfIp === 'string' && cfIp.trim()) {
+    return cfIp.trim();
+  }
   const xff = req.headers && (req.headers['x-forwarded-for'] || req.headers['X-Forwarded-For']);
   if (typeof xff === 'string' && xff.trim()) {
     return xff.split(',')[0].trim();
@@ -682,6 +686,13 @@ module.exports = async (req, res) => {
     return res.status(200).end();
   }
 
+  if (req._isCloudflareWorker && !req._d1) {
+    return res.status(503).json({
+      ok: false,
+      errorCode: 'DATABASE_NOT_CONFIGURED',
+      error: 'Base de datos D1 (DB) no vinculada en el Worker de Cloudflare.'
+    });
+  }
   const repo = createRepository(req._d1);
   const masterSecret = (process.env.MASTER_ADMIN_KEY || process.env.master_admin_key || '').trim();
 
@@ -756,10 +767,23 @@ module.exports = async (req, res) => {
       if (!masterSecret) {
         return res.status(503).json({ ok: false, error: 'MASTER_ADMIN_KEY no configurada en el servidor.' });
       }
+      const masterRateKey = `master:${getClientIp(req)}`;
+      const masterRate = checkPinRateLimit(masterRateKey);
+      if (masterRate.blocked) {
+        res.setHeader('Retry-After', String(masterRate.retryAfterSec));
+        return res.status(429).json({
+          ok: false,
+          errorCode: 'TOO_MANY_ATTEMPTS',
+          retryAfterSec: masterRate.retryAfterSec,
+          error: 'Demasiados intentos fallidos de clave maestra. Espera unos minutos.'
+        });
+      }
       const providedKey = extractMasterKey(req, null);
       if (!verifyMasterKey(providedKey, masterSecret)) {
+        recordPinFailure(masterRateKey);
         return res.status(403).json({ ok: false, error: 'Clave maestra inválida' });
       }
+      clearPinFailures(masterRateKey);
 
       const [tenantsMap, deviceCounts] = await Promise.all([
         repo.getAllTenantsMap(),
@@ -966,10 +990,23 @@ module.exports = async (req, res) => {
       if (!masterSecret) {
         return res.status(503).json({ ok: false, error: 'MASTER_ADMIN_KEY no configurada en el servidor.' });
       }
+      const masterPostRateKey = `master:${getClientIp(req)}`;
+      const masterPostRate = checkPinRateLimit(masterPostRateKey);
+      if (masterPostRate.blocked) {
+        res.setHeader('Retry-After', String(masterPostRate.retryAfterSec));
+        return res.status(429).json({
+          ok: false,
+          errorCode: 'TOO_MANY_ATTEMPTS',
+          retryAfterSec: masterPostRate.retryAfterSec,
+          error: 'Demasiados intentos fallidos de clave maestra. Espera unos minutos.'
+        });
+      }
       const providedKey = extractMasterKey(req, body);
       if (!verifyMasterKey(providedKey, masterSecret)) {
+        recordPinFailure(masterPostRateKey);
         return res.status(403).json({ ok: false, error: 'Acceso no autorizado: clave maestra inválida' });
       }
+      clearPinFailures(masterPostRateKey);
 
       // A) CREAR NUEVO AUTOLAVADO
       if (action === 'createTenant') {
@@ -1080,8 +1117,20 @@ module.exports = async (req, res) => {
 
         const prevPlan = tenant.plan;
         tenant.plan = newPlan;
-        tenant.maxDevices = getMaxDevicesForPlan(newPlan);
+        const newMaxDev = getMaxDevicesForPlan(newPlan);
+        tenant.maxDevices = newMaxDev;
         tenant.seq = (Number(tenant.seq) || 1) + 1;
+        // Si hubo downgrade de cupo de dispositivos, revocar equipos excedentes conservando los más recientes
+        const currentDevices = await repo.listDevices(code);
+        if (currentDevices.length > newMaxDev) {
+          const sorted = [...currentDevices].sort((a, b) =>
+            String(b.lastSeenAt || b.activatedAt || '').localeCompare(String(a.lastSeenAt || a.activatedAt || ''))
+          );
+          const toRevoke = sorted.slice(newMaxDev);
+          for (const d of toRevoke) {
+            await repo.revokeDevice(code, d.deviceId);
+          }
+        }
         if (!Array.isArray(tenant.history)) tenant.history = [];
 
         tenant.history.unshift({

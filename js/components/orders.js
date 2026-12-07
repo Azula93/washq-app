@@ -88,7 +88,10 @@
       if (!order) return;
 
       const plate = document.getElementById('editOrderPlate').value.trim().toUpperCase();
-      if (!plate) { alert('La placa no puede estar vacía'); return; }
+      if (!plate) {
+        if (typeof showToast === 'function') showToast('La placa no puede estar vacía.', 'warning');
+        return;
+      }
 
       const sId = document.getElementById('editOrderServiceSelect').value;
       const service = appState.services.find(s => s.id === sId);
@@ -96,9 +99,16 @@
       const washer = appState.washers.find(w => w.id === wId);
 
       const price = Number(document.getElementById('editOrderPrice').value);
-      const commission = Number(document.getElementById('editOrderCommission').value);
-      if (!Number.isFinite(price) || price < 0 || !Number.isFinite(commission) || commission < 0) {
-        alert('El precio y la comisión deben ser valores numéricos iguales o mayores a 0.');
+      const rawCommission = Number(document.getElementById('editOrderCommission').value);
+      if (!Number.isFinite(price) || price < 0 || !Number.isFinite(rawCommission) || rawCommission < 0) {
+        if (typeof showToast === 'function') showToast('El precio y la comisión deben ser valores numéricos iguales o mayores a 0.', 'warning');
+        return;
+      }
+
+      const newStatus = document.getElementById('editOrderStatusSelect').value;
+      const newPaymentMethod = document.getElementById('editOrderPaymentMethodSelect').value || null;
+      if (newStatus === 'entregado' && !newPaymentMethod) {
+        if (typeof showToast === 'function') showToast('Selecciona un método de pago para marcar la orden como Entregada.', 'warning');
         return;
       }
 
@@ -109,14 +119,14 @@
         order.vehicleType = service.type;
       }
       order.price = price;
-      order.commission = commission;
       order.washerId = washer ? washer.id : null;
       order.washerName = washer ? washer.name : null;
-      order.status = document.getElementById('editOrderStatusSelect').value;
+      order.commission = washer ? rawCommission : 0;
+      order.status = newStatus;
       if (order.status === 'entregado' && !order.completedAt) {
         order.completedAt = Date.now();
       }
-      order.paymentMethod = document.getElementById('editOrderPaymentMethodSelect').value || null;
+      order.paymentMethod = newPaymentMethod;
       order.phone = document.getElementById('editOrderPhone').value.trim();
       order.notes = document.getElementById('editOrderNotes').value.trim();
       order.updatedAt = Date.now();
@@ -277,7 +287,7 @@
 
       const service = appState.services.find(s => s.id === appState.selectedServiceId);
       if (!service) {
-        alert('Seleccione un servicio');
+        if (typeof showToast === 'function') showToast('Seleccione un servicio antes de registrar el vehículo.', 'warning');
         return;
       }
 
@@ -285,10 +295,12 @@
       const washer = appState.washers.find(w => w.id === washerId);
 
       let commVal = 0;
-      if (service.commType === 'porcentaje') {
-        commVal = Math.round((service.price * service.commVal) / 100);
-      } else {
-        commVal = Number(service.commVal || 0);
+      if (washer) {
+        if (service.commType === 'porcentaje') {
+          commVal = Math.round((service.price * service.commVal) / 100);
+        } else {
+          commVal = Number(service.commVal || 0);
+        }
       }
 
       const maxExistingTicket = (appState.orders || []).reduce((max, o) => Math.max(max, Number(o.ticketNumber) || 0), 0);

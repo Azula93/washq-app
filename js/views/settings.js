@@ -293,6 +293,10 @@
       }
       const pm = appState.paymentMethods.find(p => p.id === pmId);
       if (!pm) return;
+      if ((appState.paymentMethods || []).length <= 1) {
+        showToast('Debe existir al menos un método de pago habilitado para cobrar órdenes.', 'warning');
+        return;
+      }
       const confirmed = await showConfirmDialog({
         title: '¿Eliminar método de pago?',
         message: '¿Deseas retirar "' + pm.name + '" de las opciones de cobro?',

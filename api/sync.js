@@ -664,7 +664,8 @@ module.exports = async function handler(req, res) {
     const tenantCode = String(verified.payload.code || '').toUpperCase();
 
     if (action === 'push') {
-      const ops = Array.isArray(body.ops) ? body.ops.slice(0, 200) : [];
+      const maxBatch = check.d1 ? 40 : 200;
+      const ops = Array.isArray(body.ops) ? body.ops.slice(0, maxBatch) : [];
       const result = check.d1
         ? await handlePushD1(check.d1, tenantCode, ops)
         : (check.cfg

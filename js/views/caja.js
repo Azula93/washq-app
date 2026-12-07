@@ -26,7 +26,7 @@
       const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
 
       const totalIngresos = todayCollectedOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
-      const totalComisiones = todayCollectedOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
+      const totalComisiones = todayCollectedOrders.reduce((sum, o) => sum + (o.washerId ? (Number(o.commission) || 0) : 0), 0);
       const totalGastos = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
       const neto = totalIngresos - totalComisiones - totalGastos;
 
@@ -415,9 +415,15 @@
       const todayExpenses = (appState.expenses || []).filter(e => !e.deleted && isExpenseToday(e));
 
       const totalIngresos = todayOrders.reduce((sum, o) => sum + (Number(o.price) || 0), 0);
-      const totalComisiones = todayOrders.reduce((sum, o) => sum + (Number(o.commission) || 0), 0);
+      const totalComisiones = todayOrders.reduce((sum, o) => sum + (o.washerId ? (Number(o.commission) || 0) : 0), 0);
       const totalGastos = todayExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
       const netoEnCaja = totalIngresos - totalComisiones - totalGastos;
+
+      const efectivoMethods = (appState.paymentMethods || []).filter(pm => getPaymentMethodMeta(pm).key === 'efectivo');
+      const efectivoCobrado = todayOrders
+        .filter(o => o.paymentMethod && efectivoMethods.some(pm => matchesPaymentMethod(o.paymentMethod, pm)))
+        .reduce((sum, o) => sum + (Number(o.price) || 0), 0);
+      const efectivoFisicoCajon = efectivoCobrado - totalComisiones - totalGastos;
 
       const cleanBizName = (biz.businessName || 'WashQ').replace(/&bull;/g, '•');
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { whatsappReducedMode: true };
@@ -431,7 +437,7 @@
             cleanBizName, todayStr, timeStr, todayOrders, todayExpenses,
             totalIngresos, totalComisiones, totalGastos, netoEnCaja
           })
-        : `*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Total Ingresos:* ${formatCOP(totalIngresos)}\n*Comisiones de Operarios:* ${formatCOP(totalComisiones)}\n*Gastos Registrados:* ${formatCOP(totalGastos)}\n*Efectivo Neto en Caja:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`;
+        : `*REPORTE DIARIO DE CAJA - ${cleanBizName.toUpperCase()}*\nFecha: ${todayStr} | ${timeStr}\n----------------------------------------\n*Total Ingresos:* ${formatCOP(totalIngresos)}\n*Comisiones de Operarios:* ${formatCOP(totalComisiones)}\n*Gastos Registrados:* ${formatCOP(totalGastos)}\n*Efectivo en Cajón:* *${formatCOP(efectivoFisicoCajon)}*\n*Balance Neto del Día:* *${formatCOP(netoEnCaja)}*\n\n_Sistema WashQ - kodiquett.com/washq_`;
 
       const targetPhone = ownerPhone ? (ownerPhone.startsWith('57') ? ownerPhone : '57' + ownerPhone) : '';
       const url = targetPhone 

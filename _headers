@@ -3,8 +3,20 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 
+/index.html
+  Cache-Control: no-cache
+
+/js/*
+  Cache-Control: no-cache
+
+/css/*
+  Cache-Control: no-cache
+
 /sw.js
   Cache-Control: no-cache
 
 /manifest.json
   Cache-Control: no-cache
+
+/master.html
+  Cache-Control: private, no-store

@@ -330,6 +330,12 @@
     }
 
     async function forcePwaCacheRefresh() {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (typeof showToast === 'function') {
+          showToast('Sin conexión a internet: conéctate primero para actualizar sin perder el modo offline.', 'warning', 6000);
+        }
+        return;
+      }
       const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.0';
       const confirmed = typeof showConfirmDialog === 'function'
         ? await showConfirmDialog({

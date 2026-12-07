@@ -1480,3 +1480,69 @@ test('Cloudflare D1 adapter: real SQLite schema, licenses CRUD, maxDevices=1, bu
     db.close();
   }
 });
+
+test('v6.6.1 Audit Fixes: getActivePlan in backup.js, cf-connecting-ip rate-limit, D1 fail-closed 503, master rate-limit, offline guard, and Cloudflare hardening', async () => {
+  // 1. js/backup.js usa getActivePlan (nunca getCurrentPlan) y tiene reader.onerror
+  const backupSrc = fs.readFileSync(path.join(process.cwd(), 'js/backup.js'), 'utf8');
+  assert.equal(backupSrc.includes('getCurrentPlan'), false, 'js/backup.js no debe llamar getCurrentPlan()');
+  assert.ok(backupSrc.includes('getActivePlan'), 'js/backup.js debe usar getActivePlan()');
+  assert.ok(backupSrc.includes('reader.onerror'), 'js/backup.js debe manejar reader.onerror');
+
+  // 2. js/app.js protege forcePwaCacheRefresh() contra modo offline
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'js/app.js'), 'utf8');
+  assert.ok(appSrc.includes('navigator.onLine === false'), 'forcePwaCacheRefresh debe bloquearse sin conexión');
+
+  // 3. js/views/caja.js diferencia Efectivo en Cajón vs Balance Neto del Día en WhatsApp Básico
+  const cajaSrc = fs.readFileSync(path.join(process.cwd(), 'js/views/caja.js'), 'utf8');
+  assert.equal(cajaSrc.includes('*Efectivo Neto en Caja:*'), false);
+  assert.ok(cajaSrc.includes('*Efectivo en Cajón:*'));
+  assert.ok(cajaSrc.includes('*Balance Neto del Día:*'));
+
+  // 4. .assetsignore y _headers
+  const assetsIgnore = fs.readFileSync(path.join(process.cwd(), '.assetsignore'), 'utf8');
+  for (const item of ['.env', '.env.*', 'v2/']) {
+    assert.ok(assetsIgnore.includes(item), `.assetsignore debe excluir ${item}`);
+  }
+  const cfHeaders = fs.readFileSync(path.join(process.cwd(), '_headers'), 'utf8');
+  assert.ok(cfHeaders.includes('/master.html') && cfHeaders.includes('private, no-store'));
+  assert.ok(cfHeaders.includes('/index.html') && cfHeaders.includes('/js/*'));
+
+  // 5. Cloudflare Worker sin env.DB debe fallar cerrado con 503 DATABASE_NOT_CONFIGURED
+  let r = makeRes();
+  await licensesHandler({
+    method: 'GET',
+    headers: {},
+    query: { tenant: 'ANY-01' },
+    _isCloudflareWorker: true,
+    _d1: null
+  }, r);
+  assert.equal(r.out.statusCode, 503);
+  assert.equal(r.out.body.errorCode, 'DATABASE_NOT_CONFIGURED');
+
+  // 6. Rate-limit en MASTER_ADMIN_KEY y prioridad a cf-connecting-ip (ignora X-Forwarded-For falsificado)
+  for (let i = 0; i < 5; i++) {
+    r = makeRes();
+    await licensesHandler({
+      method: 'GET',
+      headers: {
+        'cf-connecting-ip': '203.0.113.55',
+        'x-forwarded-for': `10.0.0.${i + 1}`,
+        authorization: 'Bearer wrong-master-key'
+      },
+      query: {}
+    }, r);
+    assert.equal(r.out.statusCode, 403);
+  }
+  r = makeRes();
+  await licensesHandler({
+    method: 'GET',
+    headers: {
+      'cf-connecting-ip': '203.0.113.55',
+      'x-forwarded-for': '10.0.0.99',
+      authorization: 'Bearer test-master-key'
+    },
+    query: {}
+  }, r);
+  assert.equal(r.out.statusCode, 429);
+  assert.equal(r.out.body.errorCode, 'TOO_MANY_ATTEMPTS');
+});

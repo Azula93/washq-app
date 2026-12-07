@@ -63,14 +63,34 @@ function openWashqDatabase() {
         syncStore.createIndex('by_tenant', 'tenantId', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        try { db.close(); } catch (e) {}
+        if (washqIdb === db) washqIdb = null;
+      };
+      db.onclose = () => {
+        if (washqIdb === db) washqIdb = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error || new Error('No se pudo abrir IndexedDB.'));
   });
 }
 
 function idbReqToPromise(req) {
   return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        try { db.close(); } catch (e) {}
+        if (washqIdb === db) washqIdb = null;
+      };
+      db.onclose = () => {
+        if (washqIdb === db) washqIdb = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
   });
 }
@@ -398,12 +418,13 @@ function enqueueSave(dirtyHint = { type: 'full' }) {
     try {
       const storageKey = 'washq_tenant_' + tenantId + '_db';
       localStorage.setItem(storageKey, JSON.stringify(appState));
+      return Promise.resolve({ ok: true });
     } catch (e) {
       if (e && (e.name === 'QuotaExceededError' || e.code === 22) && typeof showToast === 'function') {
         showToast('Almacenamiento lleno: descarga una Copia de Seguridad en Ajustes.', 'error', 7000);
       }
+      return Promise.resolve({ ok: false, error: e });
     }
-    return Promise.resolve();
   }
 
   // Capturar snapshot ligero en el instante del llamado para evitar carreras con mutaciones posteriores
@@ -443,24 +464,34 @@ function enqueueSave(dirtyHint = { type: 'full' }) {
   }
 
   washqPendingWrites++;
-  washqWriteQueue = washqWriteQueue
-    .then(() => performIdbWrite(tenantId, hint, payloadSnapshot, syncEnabled, now))
-    .then(() => {
+  const writePromise = washqWriteQueue
+    .then(async () => {
+      if (!washqIdb && washqIdbAvailable) {
+        washqIdb = await openWashqDatabase();
+      }
+      await performIdbWrite(tenantId, hint, payloadSnapshot, syncEnabled, now);
       if (syncEnabled && typeof window !== 'undefined' && window.WashQBundles && window.WashQBundles.pro && window.WashQBundles.pro.syncClient) {
         window.WashQBundles.pro.syncClient.triggerSoon();
       }
+      return { ok: true };
     })
     .catch((err) => {
       console.error('[WashQ IDB] Error en escritura:', err);
-      if (err && err.name === 'QuotaExceededError' && typeof showToast === 'function') {
-        showToast('Espacio en disco insuficiente en este equipo.', 'error', 7000);
+      if (typeof showToast === 'function') {
+        if (err && err.name === 'QuotaExceededError') {
+          showToast('Espacio en disco insuficiente en este equipo.', 'error', 7000);
+        } else {
+          showToast('Error guardando datos localmente. Descarga una Copia de Seguridad en Ajustes.', 'error', 6000);
+        }
       }
+      return { ok: false, error: err };
     })
     .finally(() => {
       washqPendingWrites = Math.max(0, washqPendingWrites - 1);
     });
 
-  return washqWriteQueue;
+  washqWriteQueue = writePromise.then(() => undefined);
+  return writePromise;
 }
 
 async function performIdbWrite(tenantId, hint, snap, syncEnabled, now) {

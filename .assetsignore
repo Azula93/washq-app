@@ -4,10 +4,14 @@ worker/
 data/
 docs/
 scripts/
+v2/
 node_modules/
 .git/
 .agent/
 .vercel/
+.env
+.env.*
+*.env
 wrangler.toml
 vercel.json
 .vercelignore

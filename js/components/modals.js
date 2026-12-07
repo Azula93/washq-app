@@ -222,8 +222,9 @@
         headerRoleBtn.style.pointerEvents = roleSwitchAllowed ? '' : 'none';
         headerRoleBtn.style.cursor = roleSwitchAllowed ? '' : 'default';
         headerRoleBtn.title = roleSwitchAllowed ? 'Cambiar de perfil' : 'Sesión de Administrador (Plan Básico)';
-        const chevron = headerRoleBtn.querySelector('.role-switch-chevron');
-        if (chevron) chevron.style.display = roleSwitchAllowed ? '' : 'none';
+        headerRoleBtn.querySelectorAll('.role-switch-chevron').forEach(el => {
+          el.style.display = roleSwitchAllowed ? '' : 'none';
+        });
       }
 
       if (isOperario) {

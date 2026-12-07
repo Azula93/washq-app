@@ -68,7 +68,7 @@
   function buildSanitizedBackupPayload(stateOverride, tenantOverride, planOverride) {
     const state = stateOverride || (typeof appState !== 'undefined' ? appState : {});
     const tenant = tenantOverride !== undefined ? tenantOverride : (typeof activeTenant !== 'undefined' ? activeTenant : null);
-    const plan = planOverride || (typeof getCurrentPlan === 'function' ? getCurrentPlan() : null);
+    const plan = planOverride || (typeof getActivePlan === 'function' ? getActivePlan() : null);
 
     const safeConfig = {};
     const rawCfg = (state && state.config && typeof state.config === 'object') ? state.config : {};
@@ -260,7 +260,7 @@
   }
 
   function exportBackupJSON() {
-    const plan = typeof getCurrentPlan === 'function' ? getCurrentPlan() : null;
+    const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
     if (plan && plan.allowBackup === false) {
       if (typeof showPlanUpgradeNotice === 'function') showPlanUpgradeNotice('Copias de Seguridad JSON');
       return;
@@ -274,7 +274,7 @@
   }
 
   async function shareBackupJSON() {
-    const plan = typeof getCurrentPlan === 'function' ? getCurrentPlan() : null;
+    const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
     if (plan && plan.allowBackup === false) {
       if (typeof showPlanUpgradeNotice === 'function') showPlanUpgradeNotice('Copias de Seguridad JSON');
       return;
@@ -363,7 +363,7 @@
   }
 
   function importBackupJSON(event) {
-    const plan = typeof getCurrentPlan === 'function' ? getCurrentPlan() : null;
+    const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
     if (plan && plan.allowBackup === false) {
       if (event && event.target) event.target.value = '';
       if (typeof showPlanUpgradeNotice === 'function') showPlanUpgradeNotice('Copias de Seguridad JSON');
@@ -460,7 +460,13 @@
           currentRole
         };
 
-        await saveToStorage({ type: 'full', skipSyncQueue: !allowCloudSync });
+        const saveRes = await saveToStorage({ type: 'full', skipSyncQueue: !allowCloudSync });
+        if (saveRes && saveRes.ok === false) {
+          if (typeof showToast === 'function') {
+            showToast('No se pudo guardar la copia restaurada en el dispositivo. Libera espacio e intenta de nuevo.', 'error', 7000);
+          }
+          return;
+        }
         if (typeof renderAllViews === 'function') renderAllViews();
         await refreshUndoRestoreButton();
         if (typeof showToast === 'function') {
@@ -473,6 +479,12 @@
       } finally {
         if (event && event.target) event.target.value = '';
       }
+    };
+    reader.onerror = function () {
+      if (typeof showToast === 'function') {
+        showToast('No se pudo leer el archivo seleccionado. Intenta descargarlo localmente primero.', 'error');
+      }
+      if (event && event.target) event.target.value = '';
     };
     reader.readAsText(file);
   }
@@ -497,7 +509,7 @@
     });
     if (!confirmed) return;
 
-    const plan = typeof getCurrentPlan === 'function' ? getCurrentPlan() : null;
+    const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
     const allowCloudSync = Boolean(plan && plan.allowCloudSync === true);
     const currentTenantId = activeTenant ? activeTenant.id : appState.tenantId;
     const currentRole = appState.currentRole;
@@ -516,7 +528,13 @@
       currentRole
     };
 
-    await saveToStorage({ type: 'full', skipSyncQueue: !allowCloudSync });
+    const saveRes = await saveToStorage({ type: 'full', skipSyncQueue: !allowCloudSync });
+    if (saveRes && saveRes.ok === false) {
+      if (typeof showToast === 'function') {
+        showToast('No se pudo revertir la restauración por un error de almacenamiento.', 'error', 7000);
+      }
+      return;
+    }
     if (typeof idbDeleteSystem === 'function') {
       await idbDeleteSystem(getUndoStorageKey());
     }
