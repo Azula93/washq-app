@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getSupabaseConfig, supabaseFetch } = require('./_supabase');
-const { PLAN_RANK, verifyLicenseToken } = require('./_crypto');
+const { PLAN_RANK, verifyLicenseTokenAsync } = require('./_crypto');
 
 const LOCAL_DATA_FILE = path.join(process.cwd(), 'data', 'licenses.json');
 
@@ -131,7 +131,7 @@ module.exports = async function handler(req, res) {
   }
 
   const token = String(req.headers['x-washq-license'] || '').trim();
-  const verified = verifyLicenseToken(token);
+  const verified = await verifyLicenseTokenAsync(token);
   if (!verified.valid) {
     return res.status(401).json({ ok: false, errorCode: 'INVALID_LICENSE', error: 'Token de licencia inválido o ausente.' });
   }

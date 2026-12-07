@@ -83,6 +83,7 @@ async function runNodeHandler(handler, request, env) {
     socket: { remoteAddress: headersObj['cf-connecting-ip'] || 'cloudflare' },
     _d1: env.DB || null,
     _isCloudflareWorker: true,
+    _signingKey: env.LICENSE_SIGNING_PRIVATE_KEY ? String(env.LICENSE_SIGNING_PRIVATE_KEY) : '',
     _bundles: PRELOADED_BUNDLES
   };
 

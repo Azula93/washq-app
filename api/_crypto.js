@@ -154,6 +154,120 @@ function verifyLicenseToken(token) {
   }
 }
 
+function extractPkcs8Der(rawEnv) {
+  let cleaned = String(rawEnv || '').trim();
+  if ((cleaned.startsWith('"') && cleaned.endsWith('"')) || (cleaned.startsWith("'") && cleaned.endsWith("'"))) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
+
+  if (!cleaned.includes('-----BEGIN')) {
+    try {
+      const decoded = Buffer.from(cleaned.replace(/\s+/g, ''), 'base64').toString('utf8');
+      if (decoded.includes('-----BEGIN')) {
+        cleaned = decoded;
+      }
+    } catch (e) {}
+  }
+
+  const pkcs8Match = cleaned.match(/-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/);
+  if (pkcs8Match) {
+    return Buffer.from(pkcs8Match[1].replace(/\s+/g, ''), 'base64');
+  }
+
+  const rawB64 = cleaned.replace(/\s+/g, '');
+  if (/^[A-Za-z0-9+/=]{80,}$/.test(rawB64)) {
+    return Buffer.from(rawB64, 'base64');
+  }
+
+  return null;
+}
+
+let cachedSubtlePubKeyPromise = null;
+
+async function signLicensePayloadAsync(payload, rawEnvOverride) {
+  const rawEnv = String(
+    rawEnvOverride ||
+    (typeof process !== 'undefined' && process.env && (process.env.LICENSE_SIGNING_PRIVATE_KEY || process.env.license_signing_private_key)) ||
+    ''
+  ).trim();
+
+  if (rawEnv && typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
+    const der = extractPkcs8Der(rawEnv);
+    if (!der) {
+      throw new Error('LICENSE_SIGNING_PRIVATE_KEY tiene un formato PKCS#8 inválido.');
+    }
+    const key = await globalThis.crypto.subtle.importKey(
+      'pkcs8',
+      der,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['sign']
+    );
+    const payloadB64 = toBase64Url(Buffer.from(JSON.stringify(payload), 'utf8'));
+    const sigBuf = await globalThis.crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      key,
+      new TextEncoder().encode(payloadB64)
+    );
+    return `${payloadB64}.${toBase64Url(Buffer.from(sigBuf))}`;
+  }
+
+  return signLicensePayload(payload);
+}
+
+async function verifyLicenseTokenAsync(token) {
+  if (cachedDevKeyPair) {
+    return verifyLicenseToken(token);
+  }
+  if (!token || typeof token !== 'string' || !token.includes('.')) {
+    return { valid: false, error: 'INVALID_FORMAT' };
+  }
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) {
+    return { valid: false, error: 'INVALID_FORMAT' };
+  }
+  const [payloadB64, sigB64] = parts;
+  try {
+    const sigBuf = fromBase64Url(sigB64);
+    if (sigBuf.length !== 64) {
+      return { valid: false, error: 'INVALID_SIGNATURE_LENGTH' };
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
+      if (!cachedSubtlePubKeyPromise) {
+        cachedSubtlePubKeyPromise = globalThis.crypto.subtle.importKey(
+          'jwk',
+          PUBLIC_KEY_JWK,
+          { name: 'ECDSA', namedCurve: 'P-256' },
+          false,
+          ['verify']
+        );
+      }
+      const pubKey = await cachedSubtlePubKeyPromise;
+      const ok = await globalThis.crypto.subtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        pubKey,
+        sigBuf,
+        new TextEncoder().encode(payloadB64)
+      );
+      if (!ok) {
+        if (typeof process !== 'undefined' && process.env && process.env.NODE_ENV !== 'production') {
+          return verifyLicenseToken(token);
+        }
+        return { valid: false, error: 'INVALID_SIGNATURE' };
+      }
+      const payload = JSON.parse(fromBase64Url(payloadB64).toString('utf8'));
+      if (!payload || !payload.code || !payload.plan || !PLAN_RANK[payload.plan]) {
+        return { valid: false, error: 'INVALID_PAYLOAD' };
+      }
+      return { valid: true, payload };
+    }
+    return verifyLicenseToken(token);
+  } catch (e) {
+    return { valid: false, error: 'VERIFY_ERROR' };
+  }
+}
+
 function hashPin(code, pin) {
   const normCode = String(code || '').trim().toUpperCase();
   const normPin = String(pin || '').trim();
@@ -171,7 +285,9 @@ module.exports = {
   MAX_WASHERS_BY_PLAN,
   PUBLIC_KEY_JWK,
   signLicensePayload,
+  signLicensePayloadAsync,
   verifyLicenseToken,
+  verifyLicenseTokenAsync,
   hashPin,
   getMaxDevicesForPlan
 };

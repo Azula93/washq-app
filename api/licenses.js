@@ -16,8 +16,8 @@ const { getSupabaseConfig, supabaseFetch } = require('./_supabase');
 const {
   MAX_TENANTS_BY_PLAN,
   MAX_WASHERS_BY_PLAN,
-  signLicensePayload,
-  verifyLicenseToken,
+  signLicensePayloadAsync,
+  verifyLicenseTokenAsync,
   hashPin,
   getMaxDevicesForPlan
 } = require('./_crypto');
@@ -700,7 +700,7 @@ module.exports = async (req, res) => {
     // 1A. CONSULTA AUTENTICADA DE SEDES HERMANAS DEL MISMO orgId (GET ?action=listOrgTenants)
     if (req.method === 'GET' && req.query && req.query.action === 'listOrgTenants') {
       const token = extractLicenseHeader(req);
-      const verified = verifyLicenseToken(token);
+      const verified = await verifyLicenseTokenAsync(token);
       if (!verified.valid) {
         return res.status(401).json({ ok: false, errorCode: verified.error, error: 'Token de licencia inválido' });
       }
@@ -865,7 +865,7 @@ module.exports = async (req, res) => {
         // - Equipo ya registrado con token ECDSA vigente para (code, deviceId) -> re-sync sin pedir PIN
         // - Equipo nuevo o sin token válido -> exige PIN de Administrador de la sede
         const existingToken = extractLicenseHeader(req);
-        const verifiedExisting = existingToken ? verifyLicenseToken(existingToken) : { valid: false };
+        const verifiedExisting = existingToken ? await verifyLicenseTokenAsync(existingToken) : { valid: false };
         const tokenMatchesTenantDevice = Boolean(
           verifiedExisting.valid &&
           String(verifiedExisting.payload.code || '').trim().toUpperCase() === tenant.code &&
@@ -967,7 +967,7 @@ module.exports = async (req, res) => {
 
         let signedToken = null;
         try {
-          signedToken = signLicensePayload(tokenPayload);
+          signedToken = await signLicensePayloadAsync(tokenPayload, req._signingKey);
         } catch (signErr) {
           console.error('[Licenses API] Error firmando licencia:', signErr);
           return res.status(503).json({
