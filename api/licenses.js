@@ -58,32 +58,7 @@ function loadLocalStore() {
   }
 
   memoryStore = {
-    tenants: {
-      'CALI-01': {
-        code: 'CALI-01',
-        orgId: 'CALI-01',
-        name: 'Autolavado Cali Express',
-        city: 'Cali',
-        ownerPhone: '315 555 1234',
-        plan: 'elite',
-        washType: 'mixto',
-        status: 'active',
-        adminPin: '1234',
-        cajeroPin: '0000',
-        seq: 1,
-        maxDevices: 5,
-        firstActivatedAt: null,
-        createdAt: '2026-11-15T00:00:00.000Z',
-        history: [
-          {
-            date: '2026-11-15T00:00:00.000Z',
-            action: 'created',
-            plan: 'elite',
-            note: 'Cupo de Lanzamiento Fundador (Sistema Completo Desbloqueado)'
-          }
-        ]
-      }
-    },
+    tenants: {},
     devices: {}
   };
   return memoryStore;
@@ -112,6 +87,13 @@ function saveLocalStore(data) {
 // ============================================================================
 // MAPEO DE FILAS SUPABASE
 // ============================================================================
+function getEffectiveMaxDevices(tenant) {
+  const plan = ['express', 'pro', 'elite'].includes(tenant && tenant.plan) ? tenant.plan : 'express';
+  const planCap = getMaxDevicesForPlan(plan);
+  const stored = Number(tenant && tenant.maxDevices);
+  return Number.isFinite(stored) && stored > 0 ? Math.min(stored, planCap) : planCap;
+}
+
 function rowToTenant(row) {
   if (!row) return null;
   const plan = ['express', 'pro', 'elite'].includes(row.plan) ? row.plan : 'express';
@@ -124,12 +106,12 @@ function rowToTenant(row) {
     ownerPhone: row.owner_phone || '',
     plan,
     status: row.status || 'active',
-    adminPin: row.admin_pin || '1234',
-    cajeroPin: row.cajero_pin || '0000',
+    adminPin: String(row.admin_pin || '').trim(),
+    cajeroPin: plan === 'express' ? '' : String(row.cajero_pin || '').trim(),
     orgId: row.org_id || row.code,
     washType,
     seq: Number(row.seq) || 1,
-    maxDevices: Number(row.max_devices) || getMaxDevicesForPlan(plan),
+    maxDevices: getEffectiveMaxDevices({ plan, maxDevices: row.max_devices }),
     washersConfig: Array.isArray(row.washers_config) ? row.washers_config : [],
     allowCajeroOrderEdit: row.allow_cajero_order_edit !== false,
     firstActivatedAt: row.first_activated_at || null,
@@ -148,12 +130,12 @@ function tenantToRow(t) {
     owner_phone: t.ownerPhone || '',
     plan,
     status: t.status || 'active',
-    admin_pin: t.adminPin || '1234',
-    cajero_pin: t.cajeroPin || '0000',
+    admin_pin: String(t.adminPin || '').trim(),
+    cajero_pin: plan === 'express' ? '' : String(t.cajeroPin || '').trim(),
     org_id: t.orgId || t.code,
     wash_type: washType,
     seq: Number(t.seq) || 1,
-    max_devices: Number(t.maxDevices) || getMaxDevicesForPlan(plan),
+    max_devices: getEffectiveMaxDevices(t),
     allow_cajero_order_edit: t.allowCajeroOrderEdit !== false,
     washers_config: Array.isArray(t.washersConfig) ? t.washersConfig : [],
     first_activated_at: t.firstActivatedAt || null,
@@ -182,6 +164,8 @@ function normalizeWashersConfig(code, rawList, existingList = []) {
     const rawPin = item.pin !== undefined && item.pin !== null ? String(item.pin).trim() : '';
     const prev = existingById.get(id);
 
+    // En Plan Básico los operarios son solo registro nominal (sin login ni PIN obligatorio).
+    // Si llega un PIN explícito o existía un pinHash previo, se conserva sin exigir PIN nuevo.
     let pinHash = '';
     if (rawPin) {
       if (!/^\d{4}$/.test(rawPin)) {
@@ -192,11 +176,11 @@ function normalizeWashersConfig(code, rawList, existingList = []) {
       pinHash = prev.pinHash;
     } else if (item.pinHash && typeof item.pinHash === 'string' && item.pinHash.length >= 32) {
       pinHash = item.pinHash;
-    } else {
-      return { ok: false, error: `El operario nuevo "${name}" requiere un PIN inicial de 4 dígitos.` };
     }
 
-    result.push({ id, name, phone, active, pinHash });
+    const entry = { id, name, phone, active };
+    if (pinHash) entry.pinHash = pinHash;
+    result.push(entry);
   }
   return { ok: true, washers: result };
 }
@@ -267,14 +251,8 @@ function createRepository() {
       },
 
       async listDevices(code) {
-        try {
-          const rows = await supabaseFetch(sb, 'washq_devices', `?tenant_code=eq.${encodeURIComponent(code)}&select=*&order=activated_at.asc`);
-          return (Array.isArray(rows) ? rows : []).map(rowToDevice);
-        } catch (e) {
-          // Tolerancia si la tabla washq_devices aún no fue creada en Supabase
-          if (e && (e.status === 404 || /washq_devices/i.test(e.message))) return [];
-          throw e;
-        }
+        const rows = await supabaseFetch(sb, 'washq_devices', `?tenant_code=eq.${encodeURIComponent(code)}&select=*&order=activated_at.asc`);
+        return (Array.isArray(rows) ? rows : []).map(rowToDevice);
       },
 
       async listAllDeviceCounts() {
@@ -478,7 +456,7 @@ function extractLicenseHeader(req) {
 function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers = false, includePinHashes = false } = {}) {
   const plan = ['express', 'pro', 'elite'].includes(tenant.plan) ? tenant.plan : 'express';
   const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(tenant.washType) ? tenant.washType : 'mixto';
-  const maxDevices = Number(tenant.maxDevices) || getMaxDevicesForPlan(plan);
+  const maxDevices = getEffectiveMaxDevices(tenant);
   const out = {
     code: tenant.code,
     name: tenant.name,
@@ -495,17 +473,27 @@ function buildPublicTenantPayload(tenant, activeDevicesCount, { includeWashers =
     seq: Number(tenant.seq) || 1
   };
   if (includePinHashes) {
-    out.adminPinHash = hashPin(tenant.code, tenant.adminPin || '1234');
-    out.cajeroPinHash = hashPin(tenant.code, tenant.cajeroPin || '0000');
+    const cleanAdminPin = String(tenant.adminPin || '').trim();
+    if (/^\d{4}$/.test(cleanAdminPin)) {
+      out.adminPinHash = hashPin(tenant.code, cleanAdminPin);
+    }
+    const cleanCajeroPin = String(tenant.cajeroPin || '').trim();
+    if (plan !== 'express' && /^\d{4}$/.test(cleanCajeroPin)) {
+      out.cajeroPinHash = hashPin(tenant.code, cleanCajeroPin);
+    }
   }
-  if (includeWashers && plan === 'express' && Array.isArray(tenant.washersConfig) && tenant.washersConfig.length > 0) {
-    out.washers = tenant.washersConfig.map(w => ({
-      id: w.id,
-      name: w.name,
-      phone: w.phone || '',
-      active: w.active !== false,
-      pinHash: w.pinHash || ''
-    }));
+  if (includeWashers && plan === 'express') {
+    const list = Array.isArray(tenant.washersConfig) ? tenant.washersConfig : [];
+    out.washers = list.map(w => {
+      const entry = {
+        id: w.id,
+        name: w.name,
+        phone: w.phone || '',
+        active: w.active !== false
+      };
+      if (w.pinHash) entry.pinHash = w.pinHash;
+      return entry;
+    });
   }
   return out;
 }
@@ -621,7 +609,7 @@ module.exports = async (req, res) => {
           plan: 'express',
           maxTenants: 1,
           maxWashers: 3,
-          maxDevices: 2,
+          maxDevices: getMaxDevicesForPlan('express'),
           activeDevicesCount: 0,
           status: 'unregistered',
           note: 'Sede no registrada en base central de Kodiquett.'
@@ -654,10 +642,9 @@ module.exports = async (req, res) => {
 
       const enrichedMap = {};
       Object.entries(tenantsMap).forEach(([code, t]) => {
-        const plan = ['express', 'pro', 'elite'].includes(t.plan) ? t.plan : 'express';
         enrichedMap[code] = {
           ...t,
-          maxDevices: Number(t.maxDevices) || getMaxDevicesForPlan(plan),
+          maxDevices: getEffectiveMaxDevices(t),
           deviceCount: deviceCounts[code] || 0
         };
       });
@@ -720,7 +707,7 @@ module.exports = async (req, res) => {
         }
 
         const plan = ['express', 'pro', 'elite'].includes(tenant.plan) ? tenant.plan : 'express';
-        const maxDevices = Number(tenant.maxDevices) || getMaxDevicesForPlan(plan);
+        const maxDevices = getEffectiveMaxDevices(tenant);
         const devices = await repo.listDevices(tenant.code);
         const alreadyRegistered = devices.some(d => d.deviceId === deviceId);
 
@@ -763,7 +750,14 @@ module.exports = async (req, res) => {
               error: 'Para autorizar este equipo ingresa el PIN de Administrador de la sede.'
             });
           }
-          const expectedAdminPin = String(tenant.adminPin || '1234').trim();
+          const expectedAdminPin = String(tenant.adminPin || '').trim();
+          if (!/^\d{4}$/.test(expectedAdminPin)) {
+            return res.status(403).json({
+              ok: false,
+              errorCode: 'ADMIN_PIN_NOT_CONFIGURED',
+              error: 'Esta sede no tiene un PIN de Administrador válido configurado. Contacta a Kodiquett.'
+            });
+          }
           if (!verifyMasterKey(providedAdminPin, expectedAdminPin)) {
             recordPinFailure(pinRateKey);
             return res.status(403).json({
@@ -781,12 +775,26 @@ module.exports = async (req, res) => {
             errorCode: 'MAX_DEVICES_REACHED',
             maxDevices,
             activeDevicesCount: devices.length,
-            error: `Esta sede alcanzó el límite de ${maxDevices} dispositivos activados para su plan. Solicita liberar un equipo a Kodiquett.`
+            error: `Esta sede alcanzó el límite de ${maxDevices} dispositivo(s) activado(s) para su plan. Solicita liberar un equipo a Kodiquett.`
           });
         }
 
         await repo.upsertDevice(tenant.code, deviceId, deviceLabel);
-        const activeCount = alreadyRegistered ? devices.length : devices.length + 1;
+        let activeCount = alreadyRegistered ? devices.length : devices.length + 1;
+        if (!alreadyRegistered) {
+          const postDevices = await repo.listDevices(tenant.code);
+          if (postDevices.length > maxDevices) {
+            await repo.revokeDevice(tenant.code, deviceId);
+            return res.status(403).json({
+              ok: false,
+              errorCode: 'MAX_DEVICES_REACHED',
+              maxDevices,
+              activeDevicesCount: postDevices.length - 1,
+              error: `Esta sede alcanzó el límite de ${maxDevices} dispositivo(s) activado(s) para su plan. Solicita liberar un equipo a Kodiquett.`
+            });
+          }
+          activeCount = postDevices.length;
+        }
 
         if (!tenant.firstActivatedAt) {
           tenant.firstActivatedAt = new Date().toISOString();
@@ -844,8 +852,24 @@ module.exports = async (req, res) => {
         const city = String(body.city || 'Cali').trim();
         const ownerPhone = String(body.ownerPhone || '').trim();
         const plan = ['express', 'pro', 'elite'].includes(body.plan) ? body.plan : 'pro';
-        const adminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : '1234';
-        const cajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : '0000';
+        const rawAdminPin = String(body.adminPin || '').trim();
+        if (!/^\d{4}$/.test(rawAdminPin)) {
+          return res.status(400).json({
+            ok: false,
+            errorCode: 'INVALID_PIN',
+            error: 'El PIN de Administrador es obligatorio y debe tener exactamente 4 dígitos numéricos.'
+          });
+        }
+        const adminPin = rawAdminPin;
+        const rawCajeroPin = String(body.cajeroPin || '').trim();
+        if (plan !== 'express' && rawCajeroPin && !/^\d{4}$/.test(rawCajeroPin)) {
+          return res.status(400).json({
+            ok: false,
+            errorCode: 'INVALID_PIN',
+            error: 'El PIN de Cajero debe tener exactamente 4 dígitos numéricos.'
+          });
+        }
+        const cajeroPin = plan === 'express' ? '' : (/^\d{4}$/.test(rawCajeroPin) ? rawCajeroPin : '');
         const orgId = String(body.orgId || '').trim().toUpperCase() || code;
         const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : 'mixto';
 
@@ -960,8 +984,10 @@ module.exports = async (req, res) => {
         const newStatus = ['active', 'inactive'].includes(body.status) ? body.status : (tenant.status || 'active');
         const newPlan = body.plan && ['express', 'pro', 'elite'].includes(body.plan) ? body.plan : tenant.plan;
         const newCode = body.newCode ? String(body.newCode).trim().toUpperCase() : null;
-        const newAdminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : (tenant.adminPin || '1234');
-        const newCajeroPin = /^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : (tenant.cajeroPin || '0000');
+        const newAdminPin = /^\d{4}$/.test(String(body.adminPin || '').trim()) ? String(body.adminPin).trim() : String(tenant.adminPin || '').trim();
+        const newCajeroPin = newPlan === 'express'
+          ? ''
+          : (/^\d{4}$/.test(String(body.cajeroPin || '').trim()) ? String(body.cajeroPin).trim() : String(tenant.cajeroPin || '').trim());
         const rawOrgId = body.orgId !== undefined ? String(body.orgId).trim().toUpperCase() : (tenant.orgId || code);
         const newWashType = ['mixto', 'solo_motos', 'solo_carros'].includes(body.washType) ? body.washType : (tenant.washType || 'mixto');
 
@@ -1043,7 +1069,7 @@ module.exports = async (req, res) => {
           return res.status(404).json({ ok: false, error: `El autolavado "${code}" no existe` });
         }
         const devices = await repo.listDevices(code);
-        const maxDevices = Number(tenant.maxDevices) || getMaxDevicesForPlan(tenant.plan);
+        const maxDevices = getEffectiveMaxDevices(tenant);
         return res.status(200).json({ ok: true, code, maxDevices, devices });
       }
 

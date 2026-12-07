@@ -391,7 +391,7 @@ function enqueueSave(dirtyHint = { type: 'full' }) {
   const hint = dirtyHint && typeof dirtyHint === 'object' ? dirtyHint : { type: 'full' };
   const tenantId = (typeof appState !== 'undefined' && appState.tenantId)
     ? appState.tenantId
-    : (typeof activeTenant !== 'undefined' && activeTenant ? activeTenant.id : 'cali-express');
+    : (typeof activeTenant !== 'undefined' && activeTenant ? activeTenant.id : 'default');
 
   // Si IndexedDB no está disponible, caer a localStorage de forma síncrona
   if (!washqIdbAvailable || !washqIdb) {

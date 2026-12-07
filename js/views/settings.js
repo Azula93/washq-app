@@ -3,6 +3,15 @@
  * Catálogo de servicios y tarifas, medios de pago, backup y especialización de sede.
  */
 
+    function getVisibleServicesForSede() {
+      const washType = typeof getSedeWashType === 'function' ? getSedeWashType() : 'mixto';
+      return (appState.services || []).filter(s => {
+        if (washType === 'solo_motos') return s.type === 'moto';
+        if (washType === 'solo_carros') return s.type !== 'moto';
+        return true;
+      });
+    }
+
     function renderServicesConfig() {
       const tbody = document.getElementById('servicesConfigTableBody');
       if (!tbody) return;
@@ -10,12 +19,7 @@
 
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxServices: 999, name: 'WashQ' };
       const maxSvc = plan.maxServices || 999;
-      const washType = typeof getSedeWashType === 'function' ? getSedeWashType() : 'mixto';
-      const visibleServices = (appState.services || []).filter(s => {
-        if (washType === 'solo_motos') return s.type === 'moto';
-        if (washType === 'solo_carros') return s.type !== 'moto';
-        return true;
-      });
+      const visibleServices = getVisibleServicesForSede();
 
       const subEl = document.getElementById('servicesLimitSubtitle');
       if (subEl) {
@@ -49,7 +53,7 @@
       }
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxServices: 999, name: 'WashQ' };
       const maxSvc = plan.maxServices || 999;
-      if ((appState.services || []).length >= maxSvc) {
+      if (getVisibleServicesForSede().length >= maxSvc) {
         showToast(`Tu ${plan.name} permite máximo ${maxSvc} servicios. Elimina uno o actualiza tu plan.`, 'warning');
         return;
       }
@@ -118,15 +122,15 @@
       const commVal = Number(document.getElementById('serviceCommissionVal').value);
 
       if (!name || !Number.isFinite(price) || price <= 0) {
-        alert('Complete el nombre y un precio válido mayor a 0.');
+        showToast('Complete el nombre y un precio válido mayor a 0.', 'warning');
         return;
       }
       if (!Number.isFinite(duration) || duration <= 0) {
-        alert('La duración estimada debe ser mayor a 0 minutos.');
+        showToast('La duración estimada debe ser mayor a 0 minutos.', 'warning');
         return;
       }
       if (!Number.isFinite(commVal) || commVal < 0 || (commType === 'porcentaje' && commVal > 100)) {
-        alert(commType === 'porcentaje' ? 'La comisión porcentual debe estar entre 0% y 100%.' : 'El valor de comisión debe ser igual o mayor a 0.');
+        showToast(commType === 'porcentaje' ? 'La comisión porcentual debe estar entre 0% y 100%.' : 'El valor de comisión debe ser igual o mayor a 0.', 'warning');
         return;
       }
 
@@ -143,7 +147,7 @@
       } else {
         const plan = typeof getActivePlan === 'function' ? getActivePlan() : { maxServices: 999, name: 'WashQ' };
         const maxSvc = plan.maxServices || 999;
-        if ((appState.services || []).length >= maxSvc) {
+        if (getVisibleServicesForSede().length >= maxSvc) {
           showToast(`Tu ${plan.name} permite máximo ${maxSvc} servicios.`, 'warning');
           return;
         }
@@ -375,6 +379,9 @@
       if (backupSec) {
         backupSec.style.display = plan.allowBackup === false ? 'none' : '';
       }
+      if (window.WashQBackup && typeof window.WashQBackup.refreshUndoRestoreButton === 'function') {
+        window.WashQBackup.refreshUndoRestoreButton();
+      }
 
       renderAdminSedesList();
       renderLicenseInfo();
@@ -451,31 +458,49 @@
     }
 
     function exportBackupJSON() {
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: false };
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: true };
       if (plan.allowBackup === false) {
-        showToast('La copia de seguridad (Backup JSON) está disponible desde el Plan Turbo.', 'warning');
+        showToast('La copia de seguridad (Backup JSON) no está habilitada en tu plan actual.', 'warning');
         return;
       }
-      if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.exportBackupJSON === 'function') {
-        window.WashQBundles.pro.exportBackupJSON();
+      if (window.WashQBackup && typeof window.WashQBackup.exportBackupJSON === 'function') {
+        window.WashQBackup.exportBackupJSON();
         return;
       }
-      showToast('Módulo de Backup cargando o no disponible sin conexión inicial.', 'warning');
+      showToast('Módulo de Backup no disponible.', 'error');
+    }
+
+    function shareBackupJSON() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: true };
+      if (plan.allowBackup === false) {
+        showToast('La copia de seguridad (Backup JSON) no está habilitada en tu plan actual.', 'warning');
+        return;
+      }
+      if (window.WashQBackup && typeof window.WashQBackup.shareBackupJSON === 'function') {
+        return window.WashQBackup.shareBackupJSON();
+      }
+      showToast('Módulo de Backup no disponible.', 'error');
     }
 
     function importBackupJSON(event) {
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: false };
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowBackup: true };
       if (plan.allowBackup === false) {
-        showToast('La restauración de copias de seguridad está disponible desde el Plan Turbo.', 'warning');
+        showToast('La restauración de copias de seguridad no está habilitada en tu plan actual.', 'warning');
         if (event && event.target) event.target.value = '';
         return;
       }
-      if (window.WashQBundles && window.WashQBundles.pro && typeof window.WashQBundles.pro.importBackupJSON === 'function') {
-        window.WashQBundles.pro.importBackupJSON(event);
+      if (window.WashQBackup && typeof window.WashQBackup.importBackupJSON === 'function') {
+        window.WashQBackup.importBackupJSON(event);
         return;
       }
-      showToast('Módulo de Backup cargando o no disponible sin conexión inicial.', 'warning');
+      showToast('Módulo de Backup no disponible.', 'error');
       if (event && event.target) event.target.value = '';
+    }
+
+    function undoLastBackupRestore() {
+      if (window.WashQBackup && typeof window.WashQBackup.undoLastBackupRestore === 'function') {
+        return window.WashQBackup.undoLastBackupRestore();
+      }
     }
 
     // ================= CORTE DE CAJA POR WHATSAPP AL DUEÑO =================

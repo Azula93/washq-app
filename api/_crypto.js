@@ -7,7 +7,7 @@
 const crypto = require('crypto');
 
 const PLAN_RANK = { express: 1, pro: 2, elite: 3 };
-const MAX_DEVICES_BY_PLAN = { express: 2, pro: 3, elite: 5 };
+const MAX_DEVICES_BY_PLAN = { express: 1, pro: 3, elite: 5 };
 const MAX_TENANTS_BY_PLAN = { express: 1, pro: 3, elite: 999 };
 const MAX_WASHERS_BY_PLAN = { express: 3, pro: 5, elite: 999 };
 
@@ -161,7 +161,7 @@ function hashPin(code, pin) {
 }
 
 function getMaxDevicesForPlan(plan) {
-  return MAX_DEVICES_BY_PLAN[plan] || 2;
+  return MAX_DEVICES_BY_PLAN[plan] || 1;
 }
 
 module.exports = {

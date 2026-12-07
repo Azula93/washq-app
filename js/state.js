@@ -228,6 +228,7 @@
           }
 
           const planId = (verified.payload && PLAN_TIERS[verified.payload.plan]) ? verified.payload.plan : 'express';
+          let washersSynced = false;
           if (activeTenant && activeTenant.code.toUpperCase() === String(data.code || code).toUpperCase()) {
             let tenantChanged = false;
             if (activeTenant.plan !== planId) { activeTenant.plan = planId; tenantChanged = true; }
@@ -238,8 +239,9 @@
               activeTenant.allowCajeroOrderEdit = data.allowCajeroOrderEdit;
               tenantChanged = true;
             }
-            if (PLAN_TIERS[planId] && PLAN_TIERS[planId].allowWasherEdit === false && Array.isArray(data.washers) && data.washers.length > 0) {
+            if (PLAN_TIERS[planId] && PLAN_TIERS[planId].allowWasherEdit === false && Array.isArray(data.washers)) {
               appState.washers = data.washers;
+              washersSynced = true;
               tenantChanged = true;
             }
             if (data.washType && ['mixto', 'solo_motos', 'solo_carros'].includes(data.washType) && activeTenant.washType !== data.washType) {
@@ -256,7 +258,7 @@
             }
             if (tenantChanged) {
               persistTenantsRegistry();
-              saveToStorage({ type: 'meta' });
+              saveToStorage({ type: 'meta', skipSyncQueue: !(PLAN_TIERS[planId] && PLAN_TIERS[planId].allowCloudSync) });
             }
           }
 
@@ -269,12 +271,21 @@
             if (bundleRes && bundleRes.reloaded) return;
           }
 
+          if (activeTenant && typeof isRoleAllowedForPlan === 'function' && !isRoleAllowedForPlan(appState.currentRole || 'admin', PLAN_TIERS[planId])) {
+            clearActiveSession();
+            appState.currentRole = 'admin';
+            appState.currentWasherId = null;
+            appState.currentWasherName = null;
+            showAuthScreen();
+            showToast('Tu plan actual requiere iniciar sesión como Administrador.', 'warning', 6000);
+            return;
+          }
+
           if (typeof applyRoleInterfaceRestrictions === 'function' && activeTenant) {
-            if (appState.currentRole === 'cajero' && PLAN_TIERS[planId].allowCajero === false) {
-              setRole('admin');
-            } else {
-              applyRoleInterfaceRestrictions(appState.currentRole || 'admin');
-            }
+            applyRoleInterfaceRestrictions(appState.currentRole || 'admin');
+          }
+          if (washersSynced && typeof renderAllViews === 'function') {
+            renderAllViews();
           }
           if (window.WashQBundles && window.WashQBundles.elite && typeof window.WashQBundles.elite.startInactivityWatchdog === 'function') {
             window.WashQBundles.elite.startInactivityWatchdog();
@@ -283,7 +294,9 @@
             window.WashQBundles.pro.syncClient.start();
           }
 
-          syncSiblingOrgTenants(code);
+          if (typeof isMultiSedeEnabled === 'function' && isMultiSedeEnabled()) {
+            syncSiblingOrgTenants(code);
+          }
 
           if (userTriggered) {
             showToast(`Licencia verificada: ${PLAN_TIERS[planId].name} Activo.`, 'success');
@@ -327,13 +340,13 @@
       }
 
       if (clientBadge) {
-        const code = activeTenant ? activeTenant.code : (tenantsRegistry[0] ? tenantsRegistry[0].code : 'CALI-01');
+        const code = activeTenant ? activeTenant.code : (tenantsRegistry[0] ? tenantsRegistry[0].code : 'SIN SEDE');
         clientBadge.textContent = `Sede verificada: ${code}`;
       }
     }
 
     function getTenantStorageKey(tId) {
-      return 'washq_tenant_' + (tId || 'cali-express') + '_db';
+      return 'washq_tenant_' + (tId || 'default') + '_db';
     }
 
     function persistTenantsRegistry() {
@@ -374,15 +387,40 @@
         }
         if (Array.isArray(loaded) && loaded.length > 0) {
           tenantsRegistry = loaded;
-          // Purga automática y silenciosa de sedes demo (Medellín y Bogotá)
-          const cleaned = tenantsRegistry.filter(t => t.id !== 'medellin-detail' && t.id !== 'bogota-ecowash' && t.code !== 'MED-02' && t.code !== 'BOG-03');
+          // Purga automática y silenciosa de sedes demo (Cali, Medellín y Bogotá)
+          const demoIds = new Set(['cali-express', 'medellin-detail', 'bogota-ecowash']);
+          const demoCodes = new Set(['CALI-01', 'MED-02', 'BOG-03']);
+          const cleaned = tenantsRegistry.filter(t => !demoIds.has(t.id) && !demoCodes.has(String(t.code || '').toUpperCase()));
           if (cleaned.length !== tenantsRegistry.length) {
-            tenantsRegistry = cleaned.length > 0 ? cleaned : [...DEFAULT_TENANTS];
+            tenantsRegistry = cleaned;
             persistTenantsRegistry();
           }
         } else {
           tenantsRegistry = [...DEFAULT_TENANTS];
           persistTenantsRegistry();
+        }
+
+        // Limpiar rastros locales de la sede demo CALI-01 si existieron en versiones previas
+        try {
+          if (String(localStorage.getItem('washq_last_tenant_code') || '').toUpperCase() === 'CALI-01') {
+            localStorage.removeItem('washq_last_tenant_code');
+          }
+          const rawSess = localStorage.getItem('washq_active_session');
+          if (rawSess) {
+            const parsedSess = JSON.parse(rawSess);
+            if (parsedSess && parsedSess.tenantId === 'cali-express') {
+              clearActiveSession();
+            }
+          }
+          localStorage.removeItem('washq_signed_license_CALI-01');
+          localStorage.removeItem('washq_cali_db');
+          localStorage.removeItem('washq_tenant_cali-express_db');
+        } catch (e) {}
+        if (typeof idbDeleteSystem === 'function') {
+          idbDeleteSystem('signed_license_CALI-01');
+        }
+        if (typeof clearTenantStorage === 'function') {
+          clearTenantStorage('cali-express');
         }
       } catch (e) {
         tenantsRegistry = [...DEFAULT_TENANTS];
@@ -480,7 +518,7 @@
 
       if (!code) {
         if (errEl) {
-          errEl.textContent = 'Por favor ingresa el código de tu autolavado (ej: CALI-01).';
+          errEl.textContent = 'Por favor ingresa el código de tu autolavado (ej: KODIQ-7F3K9).';
           errEl.style.display = 'block';
         }
         return;
@@ -590,8 +628,8 @@
           lastActivatedTenantCodeAt = { code: tenant.code.toUpperCase(), ts: Date.now() };
           persistTenantsRegistry();
 
-          // Hidratar operarios antes de Paso 2: en Básico desde activateDevice; en Turbo/Full vía pull metaOnly
-          if (PLAN_TIERS[remotePlan] && PLAN_TIERS[remotePlan].allowWasherEdit === false && Array.isArray(data.washers) && data.washers.length > 0) {
+          // Hidratar operarios antes de Paso 2: en Básico desde activateDevice (incluso []); en Turbo/Full vía pull metaOnly
+          if (PLAN_TIERS[remotePlan] && PLAN_TIERS[remotePlan].allowWasherEdit === false && Array.isArray(data.washers)) {
             await hydratePreLoginMeta(tenant, data.washers);
           } else if (PLAN_TIERS[remotePlan] && PLAN_TIERS[remotePlan].allowCloudSync === true) {
             try {
@@ -659,12 +697,25 @@
 
       const plan = getActivePlan();
       const cajeroCard = document.getElementById('authRoleCard-cajero');
+      const operarioCard = document.getElementById('authRoleCard-operario');
       const rolesGrid = document.getElementById('authRolesGrid');
-      if (cajeroCard) {
-        cajeroCard.style.display = plan.allowCajero === false ? 'none' : '';
-      }
-      if (rolesGrid) {
-        rolesGrid.style.gridTemplateColumns = plan.allowCajero === false ? 'repeat(2, 1fr)' : '';
+      const profileTitle = document.getElementById('authProfileTitle');
+      const profileSubtitle = document.getElementById('authProfileSubtitle');
+      const roleSwitchAllowed = typeof canSwitchRolesForPlan === 'function' ? canSwitchRolesForPlan(plan) : true;
+
+      if (!roleSwitchAllowed) {
+        if (rolesGrid) rolesGrid.style.display = 'none';
+        if (profileTitle) profileTitle.textContent = 'Acceso Administrador';
+        if (profileSubtitle) profileSubtitle.textContent = 'Ingresa tu PIN de Administrador para continuar';
+      } else {
+        if (rolesGrid) {
+          rolesGrid.style.display = '';
+          rolesGrid.style.gridTemplateColumns = plan.allowCajero === false ? 'repeat(2, 1fr)' : '';
+        }
+        if (cajeroCard) cajeroCard.style.display = plan.allowCajero === false ? 'none' : '';
+        if (operarioCard) operarioCard.style.display = plan.allowOperarioLogin === false ? 'none' : '';
+        if (profileTitle) profileTitle.textContent = '¿Quién está ingresando?';
+        if (profileSubtitle) profileSubtitle.textContent = 'Selecciona tu perfil e ingresa tu PIN de seguridad';
       }
 
       selectLoginRole('admin');
@@ -674,8 +725,7 @@
     }
 
     async function loadTenantWashersForPicker(tenantId) {
-      const isDemoTenant = tenantId === 'cali-express';
-      let tempWashers = isDemoTenant ? [...DEFAULT_WASHERS] : [];
+      let tempWashers = [];
       try {
         if (typeof readTenantWashers === 'function') {
           const idbWashers = await readTenantWashers(tenantId);
@@ -684,7 +734,7 @@
           }
         } else {
           const storageKey = getTenantStorageKey(tenantId);
-          const saved = localStorage.getItem(storageKey) || (isDemoTenant ? localStorage.getItem('washq_cali_db') : null);
+          const saved = localStorage.getItem(storageKey);
           if (saved) {
             const parsed = JSON.parse(saved);
             if (parsed.washers && parsed.washers.length > 0) {
@@ -760,21 +810,33 @@
       if (!activeTenant) return;
       const pinEl = document.getElementById('authPinInput');
       const enteredPin = pinEl ? pinEl.value.trim() : '';
+      const plan = getActivePlan();
+
+      if (typeof isRoleAllowedForPlan === 'function' && !isRoleAllowedForPlan(selectedAuthRole, plan)) {
+        const err = document.getElementById('authPinError');
+        if (err) {
+          err.textContent = selectedAuthRole === 'cajero'
+            ? 'El perfil Cajero está disponible desde el Plan Turbo.'
+            : 'En el Plan Básico solo el Administrador puede iniciar sesión.';
+          err.style.display = 'block';
+        }
+        clearPinKey();
+        return;
+      }
 
       if (selectedAuthRole === 'operario' || selectedAuthRole === 'lavador') {
         const select = document.getElementById('authWasherSelect');
         const washerId = select ? select.value : null;
 
         const tenantId = activeTenant.id;
-        const isDemoTenant = tenantId === 'cali-express';
-        let washers = isDemoTenant ? [...DEFAULT_WASHERS] : [];
+        let washers = [];
         try {
           if (typeof readTenantWashers === 'function') {
             const loadedWashers = await readTenantWashers(tenantId);
             if (Array.isArray(loadedWashers) && loadedWashers.length > 0) washers = loadedWashers;
           } else {
             const storageKey = getTenantStorageKey(tenantId);
-            const saved = localStorage.getItem(storageKey) || (isDemoTenant ? localStorage.getItem('washq_cali_db') : null);
+            const saved = localStorage.getItem(storageKey);
             if (saved) {
               const parsed = JSON.parse(saved);
               if (parsed.washers && parsed.washers.length > 0) washers = parsed.washers;
@@ -861,6 +923,16 @@
 
       if (typeof hydrateVerifiedLicenseForCode === 'function') {
         await hydrateVerifiedLicenseForCode(tenant.code);
+      }
+
+      const activePlan = getActivePlan();
+      if (typeof isRoleAllowedForPlan === 'function' && !isRoleAllowedForPlan(role, activePlan)) {
+        clearActiveSession();
+        await chooseTenantForLogin(tenant.id);
+        if (typeof showToast === 'function') {
+          showToast('Tu plan actual requiere iniciar sesión como Administrador.', 'warning', 5000);
+        }
+        return;
       }
 
       if (remember) {
@@ -1225,7 +1297,7 @@
       }
 
       return {
-        tenantId: t ? t.id : 'cali-express',
+        tenantId: t ? t.id : 'default',
         config: {
           ...DEFAULT_CONFIG,
           businessName: t && t.name ? t.name : DEFAULT_CONFIG.businessName,
@@ -1235,9 +1307,7 @@
           washType: washType
         },
         services: initialServices,
-        washers: (!t || t.id === 'cali-express' || String(t.code || '').toUpperCase() === 'CALI-01')
-          ? DEFAULT_WASHERS.map(w => ({ ...w }))
-          : [],
+        washers: [],
         paymentMethods: initialPayments,
         expenseCategories: initialCategories,
         roles: DEFAULT_ROLES.map(r => ({ ...r })),
@@ -1310,7 +1380,7 @@
     }
 
     async function loadFromStorage(tenantId) {
-      const tId = tenantId || (activeTenant ? activeTenant.id : (appState.tenantId || 'cali-express'));
+      const tId = tenantId || (activeTenant ? activeTenant.id : (appState.tenantId || 'default'));
       const tenantObj = tenantsRegistry.find(t => t.id === tId) || activeTenant;
       const freshBase = createDefaultAppState(tenantObj);
       try {
@@ -1333,10 +1403,7 @@
         }
         if (!parsed) {
           const storageKey = getTenantStorageKey(tId);
-          let saved = localStorage.getItem(storageKey);
-          if (!saved && tId === 'cali-express') {
-            saved = localStorage.getItem('washq_cali_db');
-          }
+          const saved = localStorage.getItem(storageKey);
           if (saved) parsed = JSON.parse(saved);
         }
 
@@ -1366,9 +1433,6 @@
           enforcePlanCatalogLimits();
         } else {
           appState = freshBase;
-          if (tId === 'cali-express') {
-            seedInitialOrders();
-          }
           // Semillas iniciales nunca entran a sync_queue
           saveToStorage({ type: 'full', skipSyncQueue: true });
         }
@@ -1383,200 +1447,14 @@
         return enqueueSave(dirtyHint);
       }
       try {
-        const tId = appState.tenantId || (activeTenant ? activeTenant.id : 'cali-express');
+        const tId = appState.tenantId || (activeTenant ? activeTenant.id : 'default');
         const storageKey = getTenantStorageKey(tId);
         const serialized = JSON.stringify(appState);
         localStorage.setItem(storageKey, serialized);
-        if (tId === 'cali-express') {
-          try { localStorage.removeItem('washq_cali_db'); } catch (e) {}
-        }
       } catch (e) {
         console.error('Error guardando storage:', e);
         if (e && (e.name === 'QuotaExceededError' || e.code === 22)) {
           showToast('Almacenamiento lleno: descarga una Copia de Seguridad en Ajustes y depura el historial antiguo.', 'error', 7000);
         }
       }
-    }
-
-    function seedInitialOrders() {
-      const now = Date.now();
-      const oneDay = 24 * 3600 * 1000;
-
-      appState.orders = [
-        // Órdenes de HOY
-        {
-          id: 'ord_1',
-          ticketNumber: 1,
-          plate: 'ABC-123',
-          vehicleType: 'carro',
-          serviceId: 's_c2',
-          serviceName: 'Lavado General (Interior + Exterior)',
-          price: 26000,
-          washerId: 'w_1',
-          washerName: 'Carlos Murillo',
-          commission: 10400,
-          createdAt: now - (4 * 3600 * 1000),
-          estimatedDuration: 40,
-          estimatedDelivery: now - (3 * 3600 * 1000),
-          status: 'entregado',
-          phone: '3151234567',
-          notes: 'Cuidado con retrovisor',
-          paymentMethod: 'pm_efectivo'
-        },
-        {
-          id: 'ord_2',
-          ticketNumber: 2,
-          plate: 'WXQ-45E',
-          vehicleType: 'moto',
-          serviceId: 's_m2',
-          serviceName: 'Lavado Especial + Silicona',
-          price: 18000,
-          washerId: 'w_2',
-          washerName: 'Andrés Valencia',
-          commission: 7200,
-          createdAt: now - (3 * 3600 * 1000),
-          estimatedDuration: 30,
-          estimatedDelivery: now - (2 * 3600 * 1000),
-          status: 'entregado',
-          phone: '',
-          notes: '',
-          paymentMethod: 'pm_nequi'
-        },
-        {
-          id: 'ord_3',
-          ticketNumber: 3,
-          plate: 'KDY-890',
-          vehicleType: 'suv',
-          serviceId: 's_suv2',
-          serviceName: 'Lavado Full + Motor SUV',
-          price: 60000,
-          washerId: 'w_3',
-          washerName: 'Jhon Alexander Gómez',
-          commission: 24000,
-          createdAt: now - (45 * 60 * 1000),
-          estimatedDuration: 75,
-          estimatedDelivery: now + (30 * 60 * 1000),
-          status: 'lavando',
-          phone: '3187654321',
-          notes: '',
-          paymentMethod: null
-        },
-        {
-          id: 'ord_4',
-          ticketNumber: 4,
-          plate: 'VAA-201',
-          vehicleType: 'carro',
-          serviceId: 's_c1',
-          serviceName: 'Lavado Sencillo (Solo Por Fuera)',
-          price: 18000,
-          washerId: 'w_1',
-          washerName: 'Carlos Murillo',
-          commission: 7200,
-          createdAt: now - (10 * 60 * 1000),
-          estimatedDuration: 25,
-          estimatedDelivery: now + (15 * 60 * 1000),
-          status: 'espera',
-          phone: '',
-          notes: '',
-          paymentMethod: null
-        },
-        // Órdenes de AYER (para cálculo real y auténtico de tendencia diaria)
-        {
-          id: 'ord_prev_1',
-          ticketNumber: 101,
-          plate: 'TXQ-901',
-          vehicleType: 'carro',
-          serviceId: 's_c2',
-          serviceName: 'Lavado General',
-          price: 26000,
-          washerId: 'w_1',
-          washerName: 'Carlos Murillo',
-          commission: 10400,
-          createdAt: now - oneDay - (2 * 3600 * 1000),
-          status: 'entregado',
-          paymentMethod: 'pm_efectivo'
-        },
-        {
-          id: 'ord_prev_2',
-          ticketNumber: 102,
-          plate: 'NMH-442',
-          vehicleType: 'suv',
-          serviceId: 's_suv1',
-          serviceName: 'Lavado General SUV',
-          price: 35000,
-          washerId: 'w_2',
-          washerName: 'Andrés Valencia',
-          commission: 14000,
-          createdAt: now - oneDay - (4 * 3600 * 1000),
-          status: 'entregado',
-          paymentMethod: 'pm_daviplata'
-        },
-        {
-          id: 'ord_prev_3',
-          ticketNumber: 103,
-          plate: 'PLK-112',
-          vehicleType: 'moto',
-          serviceId: 's_m1',
-          serviceName: 'Lavado Sencillo Moto',
-          price: 12000,
-          washerId: 'w_3',
-          washerName: 'Jhon Alexander Gómez',
-          commission: 4800,
-          createdAt: now - oneDay - (6 * 3600 * 1000),
-          status: 'entregado',
-          paymentMethod: 'pm_efectivo'
-        },
-        // Órdenes de días anteriores para cálculo semanal y mensual
-        {
-          id: 'ord_hist_1',
-          ticketNumber: 90,
-          plate: 'ZXC-800',
-          vehicleType: 'carro',
-          serviceId: 's_c3',
-          serviceName: 'Lavado Full + Motor',
-          price: 45000,
-          washerId: 'w_1',
-          washerName: 'Carlos Murillo',
-          commission: 18000,
-          createdAt: now - (3 * oneDay),
-          status: 'entregado',
-          paymentMethod: 'pm_transf'
-        },
-        {
-          id: 'ord_hist_2',
-          ticketNumber: 91,
-          plate: 'RTY-320',
-          vehicleType: 'suv',
-          serviceId: 's_suv2',
-          serviceName: 'Lavado Full SUV',
-          price: 60000,
-          washerId: 'w_3',
-          washerName: 'Jhon Alexander Gómez',
-          commission: 24000,
-          createdAt: now - (5 * oneDay),
-          status: 'entregado',
-          paymentMethod: 'pm_efectivo'
-        },
-        {
-          id: 'ord_hist_prevweek',
-          ticketNumber: 80,
-          plate: 'QWE-555',
-          vehicleType: 'carro',
-          serviceId: 's_c2',
-          serviceName: 'Lavado General',
-          price: 26000,
-          washerId: 'w_2',
-          washerName: 'Andrés Valencia',
-          commission: 10400,
-          createdAt: now - (10 * oneDay),
-          status: 'entregado',
-          paymentMethod: 'pm_nequi'
-        }
-      ];
-
-      appState.expenses = [
-        { id: 'exp_1', desc: 'Compra de cera y silicona', category: 'Insumos de Lavado', amount: 25000, date: now - (2 * 3600 * 1000) },
-        { id: 'exp_2', desc: 'Almuerzo operarios en turno', category: 'Alimentación & Refrigerios', amount: 32000, date: now - (5 * 3600 * 1000) },
-        { id: 'exp_prev_1', desc: 'Compra de trapos de microfibra', category: 'Insumos de Lavado', amount: 18000, date: now - oneDay - (3 * 3600 * 1000) }
-      ];
     }

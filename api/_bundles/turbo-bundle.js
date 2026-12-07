@@ -1,7 +1,7 @@
 /**
  * WashQ / KodiQuett — Bundle Exclusivo Plan Turbo & Full (tier: pro)
  * Entregado únicamente por GET /api/bundle?tier=pro previa validación ECDSA P-256.
- * Incluye: Resumen General (Overview), Exportadores Excel (SheetJS), Backup JSON y WhatsApp Completo.
+ * Incluye: Resumen General (Overview), Exportadores Excel (SheetJS), WhatsApp Completo y Sincronización Nube.
  */
 (function () {
   window.WashQBundles = window.WashQBundles || {};
@@ -575,97 +575,15 @@
   }
 
   function exportBackupJSON() {
-    const backupPayload = {
-      appVersion: typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.5.0',
-      exportedAt: new Date().toISOString(),
-      config: appState.config,
-      services: appState.services,
-      washers: appState.washers,
-      paymentMethods: appState.paymentMethods,
-      expenseCategories: appState.expenseCategories,
-      orders: (appState.orders || []).filter(o => !o.deleted),
-      expenses: (appState.expenses || []).filter(e => !e.deleted),
-      nextTicketNumber: appState.nextTicketNumber
-    };
-    const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', url);
-    downloadAnchor.setAttribute('download', `Backup_WashQ_${new Date().toISOString().split('T')[0]}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (window.WashQBackup && typeof window.WashQBackup.exportBackupJSON === 'function') {
+      return window.WashQBackup.exportBackupJSON();
+    }
   }
 
   function importBackupJSON(event) {
-    const file = event && event.target && event.target.files ? event.target.files[0] : null;
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async function (e) {
-      try {
-        const parsed = JSON.parse(e.target.result);
-        if (parsed && Array.isArray(parsed.services) && Array.isArray(parsed.orders)) {
-          const confirmed = await showConfirmDialog({
-            title: '¿Restaurar copia de seguridad?',
-            message: 'Se reemplazarán los datos actuales del autolavado con la información del archivo seleccionado.',
-            confirmText: 'Restaurar Datos',
-            cancelText: 'Cancelar',
-            type: 'warning'
-          });
-          if (confirmed) {
-            const safeIdRe = /^[A-Za-z0-9_.:-]{1,128}$/;
-            const sanitizeList = (arr, prefix) => (Array.isArray(arr) ? arr : [])
-              .filter(item => item && typeof item === 'object' && !Array.isArray(item))
-              .map((item, idx) => {
-                const rawId = typeof item.id === 'string' ? item.id.trim() : '';
-                const cleanId = safeIdRe.test(rawId) && rawId !== '__proto__' && rawId !== 'constructor' && rawId !== 'prototype'
-                  ? rawId
-                  : `${prefix}_${Date.now()}_${idx}`;
-                return { ...item, id: cleanId };
-              });
-            const sanitizeConfig = (rawCfg) => {
-              if (!rawCfg || typeof rawCfg !== 'object' || Array.isArray(rawCfg)) return {};
-              const allowed = ['businessName', 'address', 'phone', 'ownerPhone', 'footerText', 'lockTimeoutMinutes', 'printerWidth', 'allowCajeroOrderEdit'];
-              const out = {};
-              allowed.forEach(k => { if (Object.prototype.hasOwnProperty.call(rawCfg, k)) out[k] = rawCfg[k]; });
-              return out;
-            };
-            const currentTenantId = activeTenant ? activeTenant.id : appState.tenantId;
-            const currentRole = appState.currentRole;
-            const currentPrinterWidth = appState.config && appState.config.printerWidth ? appState.config.printerWidth : '58';
-            const base = typeof createDefaultAppState === 'function' ? createDefaultAppState(activeTenant) : { ...appState };
-            appState = {
-              ...base,
-              config: { ...base.config, ...sanitizeConfig(parsed.config), printerWidth: currentPrinterWidth },
-              services: sanitizeList(parsed.services, 's'),
-              washers: Array.isArray(parsed.washers) ? sanitizeList(parsed.washers, 'w') : base.washers,
-              paymentMethods: Array.isArray(parsed.paymentMethods) ? sanitizeList(parsed.paymentMethods, 'pm') : base.paymentMethods,
-              expenseCategories: Array.isArray(parsed.expenseCategories)
-                ? parsed.expenseCategories.map(c => String(c || '').trim()).filter(Boolean)
-                : base.expenseCategories,
-              orders: sanitizeList(parsed.orders, 'ord'),
-              expenses: Array.isArray(parsed.expenses) ? sanitizeList(parsed.expenses, 'exp') : [],
-              nextTicketNumber: Number(parsed.nextTicketNumber) || base.nextTicketNumber,
-              tenantId: currentTenantId,
-              currentRole: currentRole
-            };
-            await saveToStorage({ type: 'full' });
-            if (syncClient && typeof syncClient.scheduleSyncSoon === 'function') {
-              syncClient.scheduleSyncSoon(300);
-            }
-            renderAllViews();
-            showToast('Copia de seguridad restaurada exitosamente.', 'success');
-          }
-        } else {
-          showToast('El archivo seleccionado no tiene el formato válido de respaldo de WashQ.', 'error');
-        }
-      } catch (err) {
-        showToast('Error al leer el archivo de copia: ' + err.message, 'error');
-      }
-    };
-    reader.readAsText(file);
-    event.target.value = '';
+    if (window.WashQBackup && typeof window.WashQBackup.importBackupJSON === 'function') {
+      return window.WashQBackup.importBackupJSON(event);
+    }
   }
 
   // ============================================================================

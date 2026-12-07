@@ -4,6 +4,11 @@
  */
 
     function openRolePinModal() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCajero: true, allowOperarioLogin: true, allowRoleSwitch: true };
+      if (typeof canSwitchRolesForPlan === 'function' && !canSwitchRolesForPlan(plan)) {
+        return;
+      }
+
       const pinGroup = document.getElementById('pinInputGroup');
       const washerGroup = document.getElementById('washerSelectGroup');
       const pinErr = document.getElementById('pinErrorMsg');
@@ -11,20 +16,28 @@
       if (washerGroup) washerGroup.style.display = 'none';
       if (pinErr) pinErr.style.display = 'none';
 
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCajero: true };
       const cajeroBtn = document.getElementById('modalRoleBtnCajero');
       if (cajeroBtn) {
         cajeroBtn.style.display = plan.allowCajero === false ? 'none' : '';
+      }
+      const operarioBtn = document.getElementById('modalRoleBtnOperario');
+      if (operarioBtn) {
+        operarioBtn.style.display = plan.allowOperarioLogin === false ? 'none' : '';
       }
 
       openModal('modalRolePin');
     }
 
     function requestSwitchRole(roleId) {
-      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCajero: true };
-      if (roleId === 'cajero' && plan.allowCajero === false) {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowCajero: true, allowOperarioLogin: true, allowRoleSwitch: true };
+      if (typeof canSwitchRolesForPlan === 'function' && !canSwitchRolesForPlan(plan)) {
+        return;
+      }
+      if (typeof isRoleAllowedForPlan === 'function' && !isRoleAllowedForPlan(roleId, plan)) {
         if (typeof showToast === 'function') {
-          showToast('El perfil Cajero está disponible desde el Plan Turbo.', 'warning');
+          showToast(roleId === 'cajero'
+            ? 'El perfil Cajero está disponible desde el Plan Turbo.'
+            : 'Este perfil no está habilitado en tu plan actual.', 'warning');
         }
         return;
       }
@@ -75,6 +88,11 @@
     }
 
     async function confirmSwitchToOperario() {
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
+      if (typeof isRoleAllowedForPlan === 'function' && !isRoleAllowedForPlan('operario', plan)) {
+        closeModal('modalRolePin');
+        return;
+      }
       const select = document.getElementById('roleWasherSelect');
       const washerId = select ? select.value : null;
       const washer = (appState.washers || []).find(w => w.id === washerId);
@@ -85,9 +103,9 @@
 
       const pinIn = document.getElementById('roleOperarioPinInput');
       const enteredPin = pinIn ? pinIn.value.trim() : '';
-      const valid = typeof validateWasherPin === 'function' && activeTenant
+      const valid = (typeof validateWasherPin === 'function' && activeTenant)
         ? await validateWasherPin(activeTenant.code, washer, enteredPin)
-        : (enteredPin === (washer.pin || '1111'));
+        : false;
 
       if (valid) {
         closeModal('modalRolePin');
@@ -105,14 +123,16 @@
     async function verifyRolePin() {
       const pin = document.getElementById('rolePinInput').value.trim();
       const roleId = appState.pendingRoleSwitch;
+      const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
+
+      if (typeof isRoleAllowedForPlan === 'function' && !isRoleAllowedForPlan(roleId, plan)) {
+        closeModal('modalRolePin');
+        return;
+      }
 
       let valid = false;
       if (typeof validateTenantRolePin === 'function' && activeTenant) {
         valid = await validateTenantRolePin(activeTenant, roleId, pin);
-      } else {
-        const role = appState.roles.find(r => r.id === roleId);
-        const expectedPin = role ? role.pin : '1234';
-        valid = pin === expectedPin;
       }
 
       if (valid) {
@@ -195,6 +215,16 @@
 
       const plan = typeof getActivePlan === 'function' ? getActivePlan() : { allowOverview: true };
       const overviewAllowed = plan.allowOverview !== false;
+      const roleSwitchAllowed = typeof canSwitchRolesForPlan === 'function' ? canSwitchRolesForPlan(plan) : true;
+      const headerRoleBtn = document.getElementById('btnHeaderRoleSwitch');
+      if (headerRoleBtn) {
+        headerRoleBtn.disabled = !roleSwitchAllowed;
+        headerRoleBtn.style.pointerEvents = roleSwitchAllowed ? '' : 'none';
+        headerRoleBtn.style.cursor = roleSwitchAllowed ? '' : 'default';
+        headerRoleBtn.title = roleSwitchAllowed ? 'Cambiar de perfil' : 'Sesión de Administrador (Plan Básico)';
+        const chevron = headerRoleBtn.querySelector('.role-switch-chevron');
+        if (chevron) chevron.style.display = roleSwitchAllowed ? '' : 'none';
+      }
 
       if (isOperario) {
         if (navOverview) navOverview.style.display = 'none';

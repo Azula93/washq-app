@@ -250,7 +250,7 @@
       }
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js?v=6.5.0')
+        navigator.serviceWorker.register('./sw.js?v=6.6.0')
           .then((reg) => {
             console.log('[WashQ PWA] Service Worker registrado en alcance:', reg.scope);
             reg.update();
@@ -277,9 +277,9 @@
     }
 
     function updatePwaSyncStatus() {
-      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0';
+      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.0';
       const buildDate = typeof WASHQ_BUILD_DATE !== 'undefined' ? WASHQ_BUILD_DATE : '';
-      const cacheId = typeof WASHQ_CACHE_ID !== 'undefined' ? WASHQ_CACHE_ID : 'washq-core-v6.4.0';
+      const cacheId = typeof WASHQ_CACHE_ID !== 'undefined' ? WASHQ_CACHE_ID : 'washq-core-v6.6.0';
 
       const badgeVer = document.getElementById('badgeAppVersion');
       const lblCurVer = document.getElementById('lblCurrentAppVersion');
@@ -330,7 +330,7 @@
     }
 
     async function forcePwaCacheRefresh() {
-      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0';
+      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.0';
       const confirmed = typeof showConfirmDialog === 'function'
         ? await showConfirmDialog({
             title: '¿Forzar actualización de WashQ?',

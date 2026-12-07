@@ -16,7 +16,7 @@ create table if not exists public.washq_licenses (
   org_id text not null default '',
   wash_type text not null default 'mixto' check (wash_type in ('mixto', 'solo_motos', 'solo_carros')),
   seq integer not null default 1,
-  max_devices integer not null default 2,
+  max_devices integer not null default 1,
   washers_config jsonb not null default '[]'::jsonb,
   allow_cajero_order_edit boolean not null default true,
   first_activated_at timestamptz,
@@ -31,12 +31,12 @@ alter table public.washq_licenses add column if not exists operario_pin text def
 alter table public.washq_licenses add column if not exists org_id text not null default '';
 alter table public.washq_licenses add column if not exists wash_type text not null default 'mixto';
 alter table public.washq_licenses add column if not exists seq integer not null default 1;
-alter table public.washq_licenses add column if not exists max_devices integer not null default 2;
+alter table public.washq_licenses add column if not exists max_devices integer not null default 1;
 alter table public.washq_licenses add column if not exists washers_config jsonb not null default '[]'::jsonb;
 alter table public.washq_licenses add column if not exists allow_cajero_order_edit boolean not null default true;
 alter table public.washq_licenses add column if not exists first_activated_at timestamptz;
 
--- Tabla de dispositivos activados por sede (cupo: Básico 2, Turbo 3, Full 5)
+-- Tabla de dispositivos activados por sede (cupo: Básico 1, Turbo 3, Full 5)
 create table if not exists public.washq_devices (
   id uuid primary key default gen_random_uuid(),
   tenant_code text not null references public.washq_licenses(code) on delete cascade,
@@ -104,7 +104,7 @@ grant all on table public.washq_sync_expenses to service_role, postgres;
 -- Normalización final de registros existentes (corre al final para asegurar consistencia)
 update public.washq_licenses set org_id = code where org_id = '' or org_id is null;
 update public.washq_licenses set wash_type = 'mixto' where wash_type is null or wash_type not in ('mixto', 'solo_motos', 'solo_carros');
-update public.washq_licenses set max_devices = case plan when 'elite' then 5 when 'pro' then 3 else 2 end;
+update public.washq_licenses set max_devices = case plan when 'elite' then 5 when 'pro' then 3 else 1 end;
 
 -- NOTA DE PRODUCCIÓN: La semilla demo CALI-01 ya no se inserta automáticamente
 -- para evitar credenciales por defecto (PIN 1234) en entornos de clientes reales.

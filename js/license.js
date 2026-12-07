@@ -227,14 +227,21 @@ function executeBundleCode(tier, jsText) {
 }
 
 async function fetchAndCacheTierBundle(tier, token) {
-  const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.4.0';
+  const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.0';
   const cacheKeyUrl = `/__washq_bundle/${tier}?v=${encodeURIComponent(version)}`;
 
   // 1. Intentar leer desde washq-bundles-v1 (arranque instantáneo offline)
   if ('caches' in window) {
     try {
       const cache = await caches.open(WASHQ_BUNDLES_CACHE);
-      const cachedResp = await cache.match(cacheKeyUrl);
+      let cachedResp = await cache.match(cacheKeyUrl);
+      // Fallback offline: si subió la versión y no hay red, usar la última copia cacheada del mismo tier
+      if ((!cachedResp || !cachedResp.ok) && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const keys = await cache.keys();
+        const prefix = `/__washq_bundle/${tier}?v=`;
+        const matchKey = keys.reverse().find(req => req.url && req.url.includes(prefix));
+        if (matchKey) cachedResp = await cache.match(matchKey);
+      }
       if (cachedResp && cachedResp.ok) {
         const jsText = await cachedResp.text();
         if (jsText && jsText.length > 20) {

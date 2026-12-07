@@ -117,7 +117,7 @@ test('hashPin Node vs Web Crypto SHA-256 parity', async () => {
   assert.equal(nodeHash, webHash);
 });
 
-test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTenants', async () => {
+test('Device quota (1 for Básico), revokeDevice, PIN hash hiding, and listOrgTenants', async () => {
   const code = 'TEST-QUOTA-' + Date.now();
   const dataFile = path.join(process.cwd(), 'data', 'licenses.json');
   const hadDataFile = fs.existsSync(dataFile);
@@ -129,12 +129,12 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     await licensesHandler({
       method: 'POST',
       headers: { authorization: 'Bearer test-master-key' },
-      body: { action: 'createTenant', code, name: 'Test Basico', city: 'Cali', plan: 'express', washType: 'solo_motos', adminPin: '5678', cajeroPin: '9999' }
+      body: { action: 'createTenant', code, name: 'Test Basico', city: 'Cali', plan: 'express', washType: 'solo_motos', adminPin: '5678' }
     }, r);
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.ok, true);
 
-    // 2. GET público NO expone PINs ni hashes de PIN (F2-02)
+    // 2. GET público NO expone PINs ni hashes de PIN (F2-02) y reporta maxDevices = 1
     r = makeRes();
     await licensesHandler({ method: 'GET', headers: {}, query: { tenant: code } }, r);
     assert.equal(r.out.statusCode, 200);
@@ -142,7 +142,7 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     assert.equal(r.out.body.cajeroPin, undefined);
     assert.equal(r.out.body.adminPinHash, undefined);
     assert.equal(r.out.body.cajeroPinHash, undefined);
-    assert.equal(r.out.body.maxDevices, 2);
+    assert.equal(r.out.body.maxDevices, 1);
 
     // 2B. activateDevice sin adminPin -> 401 ADMIN_PIN_REQUIRED; con PIN errado -> 403 INVALID_ADMIN_PIN (F2-01)
     r = makeRes();
@@ -155,12 +155,13 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     assert.equal(r.out.statusCode, 403);
     assert.equal(r.out.body.errorCode, 'INVALID_ADMIN_PIN');
 
-    // 3. Activar dispositivo 1 y 2 con adminPin válido -> 200 (ahora sí incluye adminPinHash)
+    // 3. Activar dispositivo 1 con adminPin válido -> 200 (incluye adminPinHash y omite cajeroPinHash en express)
     r = makeRes();
     await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000001', deviceLabel: 'PC Caja', adminPin: '5678' } }, r);
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.ok, true);
     assert.equal(r.out.body.adminPinHash, cryptoMod.hashPin(code, '5678'));
+    assert.equal(r.out.body.cajeroPinHash, undefined);
     const token1 = r.out.body.signedToken;
     assert.equal(cryptoMod.verifyLicenseToken(token1).valid, true);
 
@@ -169,17 +170,13 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     await licensesHandler({ method: 'POST', headers: { 'x-washq-license': token1 }, body: { action: 'activateDevice', code, deviceId: 'dev_000001', deviceLabel: 'PC Caja' } }, r);
     assert.equal(r.out.statusCode, 200);
 
+    // 4. Activar dispositivo 2 en Plan Básico -> 403 MAX_DEVICES_REACHED
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000002', deviceLabel: 'Celular Admin', adminPin: '5678' } }, r);
-    assert.equal(r.out.statusCode, 200);
-
-    // 4. Activar dispositivo 3 -> 403 MAX_DEVICES_REACHED
-    r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000003', deviceLabel: 'Tercer Equipo', adminPin: '5678' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000002', deviceLabel: 'Segundo Equipo', adminPin: '5678' } }, r);
     assert.equal(r.out.statusCode, 403);
     assert.equal(r.out.body.errorCode, 'MAX_DEVICES_REACHED');
 
-    // 5. Master libera dispositivo 1 -> dispositivo 3 ahora activa con 200
+    // 5. Master libera dispositivo 1 -> dispositivo 2 ahora activa con 200
     r = makeRes();
     await licensesHandler({
       method: 'POST',
@@ -189,9 +186,9 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     assert.equal(r.out.statusCode, 200);
 
     r = makeRes();
-    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000003', deviceLabel: 'Tercer Equipo', adminPin: '5678' } }, r);
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_000002', deviceLabel: 'Segundo Equipo', adminPin: '5678' } }, r);
     assert.equal(r.out.statusCode, 200);
-    const token3 = r.out.body.signedToken;
+    const token2 = r.out.body.signedToken;
 
     // 6. listOrgTenants con token revocado -> 403 DEVICE_REVOKED; con token activo -> 200; con token inválido -> 401 (F2-05)
     r = makeRes();
@@ -200,7 +197,7 @@ test('Device quota (2 for Básico), revokeDevice, PIN hash hiding, and listOrgTe
     assert.equal(r.out.body.errorCode, 'DEVICE_REVOKED');
 
     r = makeRes();
-    await licensesHandler({ method: 'GET', headers: { 'x-washq-license': token3 }, query: { action: 'listOrgTenants' } }, r);
+    await licensesHandler({ method: 'GET', headers: { 'x-washq-license': token2 }, query: { action: 'listOrgTenants' } }, r);
     assert.equal(r.out.statusCode, 200);
     assert.equal(r.out.body.tenants.length, 1);
 
@@ -231,7 +228,7 @@ test('GET /api/bundle gating: Básico 403, Turbo 200 pro / 403 elite, Full 200 a
       await licensesHandler({
         method: 'POST',
         headers: { authorization: 'Bearer test-master-key' },
-        body: { action: 'createTenant', code, name: code, city: 'Cali', plan }
+        body: { action: 'createTenant', code, name: code, city: 'Cali', plan, adminPin: '1234' }
       }, r);
       assert.equal(r.out.statusCode, 200);
     }
@@ -319,7 +316,7 @@ test('POST /api/sync: Básico 403, Turbo push/pull LWW, soft-delete propagation,
       await licensesHandler({
         method: 'POST',
         headers: { authorization: 'Bearer test-master-key' },
-        body: { action: 'createTenant', code, name: code, city: 'Cali', plan }
+        body: { action: 'createTenant', code, name: code, city: 'Cali', plan, adminPin: '1234' }
       }, r);
       assert.equal(r.out.statusCode, 200);
     }
@@ -416,7 +413,7 @@ test('Device quotas: Turbo (max 3) and Full (max 5) enforce MAX_DEVICES_REACHED'
       await licensesHandler({
         method: 'POST',
         headers: { authorization: 'Bearer test-master-key' },
-        body: { action: 'createTenant', code, name: code, city: 'Cali', plan }
+        body: { action: 'createTenant', code, name: code, city: 'Cali', plan, adminPin: '1234' }
       }, r);
       assert.equal(r.out.statusCode, 200);
     }
@@ -459,7 +456,7 @@ test('Live downgrade elite -> express immediately blocks /api/bundle and /api/sy
     await licensesHandler({
       method: 'POST',
       headers: { authorization: 'Bearer test-master-key' },
-      body: { action: 'createTenant', code, name: 'Downgrade Test', city: 'Cali', plan: 'elite' }
+      body: { action: 'createTenant', code, name: 'Downgrade Test', city: 'Cali', plan: 'elite', adminPin: '1234' }
     }, r);
     assert.equal(r.out.statusCode, 200);
 
@@ -504,7 +501,7 @@ test('Inactive tenant returns 403 on activateDevice, /api/bundle, and /api/sync'
     await licensesHandler({
       method: 'POST',
       headers: { authorization: 'Bearer test-master-key' },
-      body: { action: 'createTenant', code, name: 'Inactive Test', city: 'Cali', plan: 'pro' }
+      body: { action: 'createTenant', code, name: 'Inactive Test', city: 'Cali', plan: 'pro', adminPin: '1234' }
     }, r);
     assert.equal(r.out.statusCode, 200);
 
@@ -554,7 +551,7 @@ test('editTenant newCode lock (409 CODE_LOCKED_AFTER_ACTIVATION) and orgId cap (
     await licensesHandler({
       method: 'POST',
       headers: { authorization: 'Bearer test-master-key' },
-      body: { action: 'createTenant', code: renameOrig, name: 'Rename Test', city: 'Cali', plan: 'express' }
+      body: { action: 'createTenant', code: renameOrig, name: 'Rename Test', city: 'Cali', plan: 'express', adminPin: '1234' }
     }, r);
     assert.equal(r.out.statusCode, 200);
 
@@ -586,7 +583,7 @@ test('editTenant newCode lock (409 CODE_LOCKED_AFTER_ACTIVATION) and orgId cap (
       await licensesHandler({
         method: 'POST',
         headers: { authorization: 'Bearer test-master-key' },
-        body: { action: 'createTenant', code: `${orgCode}-${i}`, orgId: orgCode, name: `Sede ${i}`, city: 'Cali', plan: 'pro' }
+        body: { action: 'createTenant', code: `${orgCode}-${i}`, orgId: orgCode, name: `Sede ${i}`, city: 'Cali', plan: 'pro', adminPin: '1234' }
       }, r);
       assert.equal(r.out.statusCode, 200);
     }
@@ -594,7 +591,7 @@ test('editTenant newCode lock (409 CODE_LOCKED_AFTER_ACTIVATION) and orgId cap (
     await licensesHandler({
       method: 'POST',
       headers: { authorization: 'Bearer test-master-key' },
-      body: { action: 'createTenant', code: `${orgCode}-4`, orgId: orgCode, name: 'Sede 4', city: 'Cali', plan: 'pro' }
+      body: { action: 'createTenant', code: `${orgCode}-4`, orgId: orgCode, name: 'Sede 4', city: 'Cali', plan: 'pro', adminPin: '1234' }
     }, r);
     assert.equal(r.out.statusCode, 403);
     assert.equal(r.out.body.errorCode, 'MAX_TENANTS_REACHED');
@@ -618,7 +615,7 @@ test('/api/sync keyset cursor pagination (505 orders + 2 expenses), push dedup, 
     await licensesHandler({
       method: 'POST',
       headers: { authorization: 'Bearer test-master-key' },
-      body: { action: 'createTenant', code, name: 'Pagination Test', city: 'Cali', plan: 'pro' }
+      body: { action: 'createTenant', code, name: 'Pagination Test', city: 'Cali', plan: 'pro', adminPin: '1234' }
     }, r);
     assert.equal(r.out.statusCode, 200);
 
@@ -736,18 +733,19 @@ test('Static parity (DEFAULT_SERVICES, vercel.json) & Básico washers_config pin
         code,
         name: 'Basico Washers',
         plan: 'express',
+        adminPin: '1234',
         washersConfig: [
-          { id: 'w1', name: 'Op 1', pin: '1111' },
-          { id: 'w2', name: 'Op 2', pin: '2222' },
-          { id: 'w3', name: 'Op 3', pin: '3333' },
-          { id: 'w4', name: 'Op 4', pin: '4444' }
+          { id: 'w1', name: 'Op 1' },
+          { id: 'w2', name: 'Op 2' },
+          { id: 'w3', name: 'Op 3' },
+          { id: 'w4', name: 'Op 4' }
         ]
       }
     }, r);
     assert.equal(r.out.statusCode, 400);
     assert.equal(r.out.body.errorCode, 'INVALID_WASHERS_CONFIG');
 
-    // 4. Crear sede Básica con 2 operarios -> 200, sin PIN en texto plano
+    // 4. Crear sede Básica con 2 operarios sin PIN -> 200 (operarios nominales en Básico)
     r = makeRes();
     await licensesHandler({
       method: 'POST',
@@ -757,9 +755,10 @@ test('Static parity (DEFAULT_SERVICES, vercel.json) & Básico washers_config pin
         code,
         name: 'Basico Washers',
         plan: 'express',
+        adminPin: '1234',
         washersConfig: [
-          { id: 'w1', name: 'Juan', pin: '1111', active: true },
-          { id: 'w2', name: 'Pedro', pin: '2222', active: true }
+          { id: 'w1', name: 'Juan', active: true },
+          { id: 'w2', name: 'Pedro', active: true }
         ]
       }
     }, r);
@@ -772,16 +771,16 @@ test('Static parity (DEFAULT_SERVICES, vercel.json) & Básico washers_config pin
     assert.equal(r.out.body.washers, undefined);
     assert.equal(r.out.body.operarioPinHash, undefined);
 
-    // 6. activateDevice SÍ incluye washers con pinHash y sin pin plano
+    // 6. activateDevice SÍ incluye washers sin pin plano ni pinHash obligatorio
     r = makeRes();
     await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code, deviceId: 'dev_bw1', deviceLabel: 'PC', adminPin: '1234' } }, r);
     assert.equal(r.out.statusCode, 200);
     const bwToken = r.out.body.signedToken;
     assert.equal(r.out.body.washers.length, 2);
     assert.equal(r.out.body.washers[0].pin, undefined);
-    assert.equal(r.out.body.washers[0].pinHash, cryptoMod.hashPin(code, 'w1:1111'));
+    assert.equal(r.out.body.washers[0].name, 'Juan');
 
-    // 7. editTenant sin pin preserva pinHash existente
+    // 7. editTenant con washersConfig: [] devuelve washers: [] en activateDevice (para vaciar IndexedDB)
     r = makeRes();
     await licensesHandler({
       method: 'POST',
@@ -791,9 +790,7 @@ test('Static parity (DEFAULT_SERVICES, vercel.json) & Básico washers_config pin
         code,
         name: 'Basico Washers',
         plan: 'express',
-        washersConfig: [
-          { id: 'w1', name: 'Juan Editado', active: true }
-        ]
+        washersConfig: []
       }
     }, r);
     assert.equal(r.out.statusCode, 200);
@@ -801,8 +798,7 @@ test('Static parity (DEFAULT_SERVICES, vercel.json) & Básico washers_config pin
     r = makeRes();
     await licensesHandler({ method: 'POST', headers: { 'x-washq-license': bwToken }, body: { action: 'activateDevice', code, deviceId: 'dev_bw1', deviceLabel: 'PC' } }, r);
     assert.equal(r.out.statusCode, 200);
-    assert.equal(r.out.body.washers[0].name, 'Juan Editado');
-    assert.equal(r.out.body.washers[0].pinHash, cryptoMod.hashPin(code, 'w1:1111'));
+    assert.deepEqual(r.out.body.washers, []);
   } finally {
     if (hadDataFile && prevContent !== null) fs.writeFileSync(dataFile, prevContent, 'utf8');
     else if (!hadDataFile && fs.existsSync(dataFile)) fs.unlinkSync(dataFile);
@@ -929,7 +925,7 @@ test('F3 Security Hardening: deviceId/code allowlist, no inline onclick XSS, Exc
   await licensesHandler({
     method: 'POST',
     headers: {},
-    body: { action: 'activateDevice', code: 'CALI-01', deviceId: "dev1',alert(1)//", deviceLabel: 'PC', adminPin: '1234' }
+    body: { action: 'activateDevice', code: 'KODIQ-TEST1', deviceId: "dev1',alert(1)//", deviceLabel: 'PC', adminPin: '1234' }
   }, r);
   assert.equal(r.out.statusCode, 400);
   assert.equal(r.out.body.errorCode, 'INVALID_REQUEST');
@@ -1071,7 +1067,7 @@ test('v6.5.0 Audit Fixes: allowCajeroOrderEdit (Master->API), activateDevice PIN
       await licensesHandler({
         method: 'POST',
         headers: { authorization: 'Bearer test-master-key' },
-        body: { action: 'createTenant', code: `${orgCap}-${i}`, orgId: orgCap, name: `Org ${i}`, plan: 'pro' }
+        body: { action: 'createTenant', code: `${orgCap}-${i}`, orgId: orgCap, name: `Org ${i}`, plan: 'pro', adminPin: '1234' }
       }, r);
       assert.equal(r.out.statusCode, 200);
     }
@@ -1080,7 +1076,7 @@ test('v6.5.0 Audit Fixes: allowCajeroOrderEdit (Master->API), activateDevice PIN
     await licensesHandler({
       method: 'POST',
       headers: { authorization: 'Bearer test-master-key' },
-      body: { action: 'createTenant', code: extraCode, name: 'Extra', plan: 'pro' }
+      body: { action: 'createTenant', code: extraCode, name: 'Extra', plan: 'pro', adminPin: '1234' }
     }, r);
     assert.equal(r.out.statusCode, 200);
 
@@ -1110,5 +1106,209 @@ test('v6.5.0 Static Hardening: .vercelignore, clean non-demo washers, and saniti
 
   const stateSrc = fs.readFileSync(path.join(process.cwd(), 'js/state.js'), 'utf8');
   assert.ok(stateSrc.includes("function canCurrentRoleEditOrders()"), 'js/state.js debe definir canCurrentRoleEditOrders()');
-  assert.ok(stateSrc.includes("t.id === 'cali-express'"), 'createDefaultAppState debe restringir DEFAULT_WASHERS solo a demo');
+  assert.equal(stateSrc.includes('DEFAULT_WASHERS'), false, 'js/state.js no debe referenciar DEFAULT_WASHERS');
+  assert.equal(stateSrc.includes('function seedInitialOrders'), false, 'js/state.js no debe incluir seedInitialOrders');
+});
+
+test('v6.6.0 Plan Básico API: explicit adminPin (400 INVALID_PIN), fail-closed activateDevice (403 ADMIN_PIN_NOT_CONFIGURED), and legacy maxDevices=2 clamped to 1', async () => {
+  const dataFile = path.join(process.cwd(), 'data', 'licenses.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const prevContent = hadDataFile ? fs.readFileSync(dataFile, 'utf8') : null;
+  const suffix = Date.now();
+  const legacyCode = 'LEG-' + suffix;
+  const noPinCode = 'NOPIN-' + suffix;
+
+  try {
+    // 1. createTenant sin adminPin -> 400 INVALID_PIN
+    let r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'createTenant', code: 'BADPIN-' + suffix, name: 'Sin PIN', plan: 'express' }
+    }, r);
+    assert.equal(r.out.statusCode, 400);
+    assert.equal(r.out.body.errorCode, 'INVALID_PIN');
+
+    // 2. Fila heredada con maxDevices: 2 en plan express debe acotarse a 1 en GET y activateDevice
+    const store = fs.existsSync(dataFile) ? JSON.parse(fs.readFileSync(dataFile, 'utf8')) : { tenants: {}, devices: {} };
+    store.tenants[legacyCode] = {
+      code: legacyCode,
+      orgId: legacyCode,
+      name: 'Legacy Basico',
+      city: 'Cali',
+      plan: 'express',
+      status: 'active',
+      adminPin: '4321',
+      cajeroPin: '',
+      washType: 'mixto',
+      seq: 1,
+      maxDevices: 2,
+      washersConfig: []
+    };
+    store.tenants[noPinCode] = {
+      code: noPinCode,
+      orgId: noPinCode,
+      name: 'Corrupt NoPin',
+      city: 'Cali',
+      plan: 'express',
+      status: 'active',
+      adminPin: '',
+      cajeroPin: '',
+      washType: 'mixto',
+      seq: 1,
+      maxDevices: 1,
+      washersConfig: []
+    };
+    fs.writeFileSync(dataFile, JSON.stringify(store, null, 2), 'utf8');
+
+    r = makeRes();
+    await licensesHandler({ method: 'GET', headers: {}, query: { tenant: legacyCode } }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.maxDevices, 1, 'GET debe acotar maxDevices heredado de 2 a 1 en express');
+
+    r = makeRes();
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: legacyCode, deviceId: 'dev_leg1', adminPin: '4321' } }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.maxDevices, 1);
+
+    r = makeRes();
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: legacyCode, deviceId: 'dev_leg2', adminPin: '4321' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'MAX_DEVICES_REACHED');
+
+    // 3. Sede sin adminPin válido -> 403 ADMIN_PIN_NOT_CONFIGURED (nunca fallback a 1234)
+    r = makeRes();
+    await licensesHandler({ method: 'POST', headers: {}, body: { action: 'activateDevice', code: noPinCode, deviceId: 'dev_np1', adminPin: '1234' } }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'ADMIN_PIN_NOT_CONFIGURED');
+  } finally {
+    if (hadDataFile && prevContent !== null) fs.writeFileSync(dataFile, prevContent, 'utf8');
+    else if (!hadDataFile && fs.existsSync(dataFile)) fs.unlinkSync(dataFile);
+  }
+});
+
+test('v6.6.0 Core Offline Backup (js/backup.js): strips secrets, enforces Plan Básico caps, preserves Master washers & full history', () => {
+  const backup = require('../js/backup.js');
+
+  // 1. Exportación sanitizada: cero secretos ni PINs
+  const payload = backup.buildSanitizedBackupPayload(
+    {
+      config: { businessName: 'Mi Lavadero', address: 'Cra 1', adminPin: '9999', signedToken: 'secret.tok' },
+      services: [{ id: 's1', type: 'moto', name: 'Moto', price: 12000 }],
+      washers: [{ id: 'w1', name: 'Carlos', phone: '300', pin: '1111', pinHash: 'deadbeef', active: true }],
+      paymentMethods: [{ id: 'pm1', name: 'Efectivo' }],
+      expenseCategories: ['Insumos'],
+      orders: [{ id: 'o1', plate: 'ABC-123', price: 12000, createdAt: Date.now() - 30 * 86400000 }],
+      expenses: [{ id: 'e1', desc: 'Jabón', amount: 5000 }],
+      roles: [{ id: 'admin', pin: '9999' }],
+      nextTicketNumber: 42
+    },
+    { code: 'KODIQ-AAA11', plan: 'express' },
+    { id: 'express' }
+  );
+
+  assert.equal(payload.schemaVersion, 1);
+  assert.equal(payload.tenantCode, 'KODIQ-AAA11');
+  assert.equal(payload.roles, undefined);
+  assert.equal(payload.config.adminPin, undefined);
+  assert.equal(payload.config.signedToken, undefined);
+  assert.equal(payload.washers[0].pin, undefined);
+  assert.equal(payload.washers[0].pinHash, undefined);
+  assert.equal(payload.orders.length, 1);
+
+  // 2. Restauración en Plan Básico: respeta topes, filtra por washType, preserva operarios Master, businessName y printerWidth
+  const expressPlan = {
+    id: 'express',
+    maxServices: 5,
+    maxPaymentMethods: 2,
+    maxExpenseCategories: 5,
+    maxWashers: 3,
+    allowWasherEdit: false,
+    allowBusinessNameEdit: false,
+    allowCloudSync: false
+  };
+  const masterWashers = [{ id: 'w_m1', name: 'Operario Oficial', phone: '310', active: true }];
+  const incoming = {
+    schemaVersion: 1,
+    tenantCode: 'OTRA-SEDE',
+    config: { businessName: 'Nombre Pirata', address: 'Calle Nueva', printerWidth: '80' },
+    services: [
+      { id: 's1', type: 'moto', name: 'M1', price: 10000 },
+      { id: 's2', type: 'carro', name: 'C1', price: 20000 },
+      { id: 's3', type: 'moto', name: 'M2', price: 12000 },
+      { id: 's4', type: 'moto', name: 'M3', price: 14000 },
+      { id: 's5', type: 'moto', name: 'M4', price: 16000 },
+      { id: 's6', type: 'moto', name: 'M5', price: 18000 },
+      { id: 's7', type: 'moto', name: 'M6', price: 20000 }
+    ],
+    washers: [
+      { id: 'w_fake', name: 'Intruso', pin: '1234', active: true }
+    ],
+    paymentMethods: [
+      { id: 'pm1', name: 'Efectivo' },
+      { id: 'pm2', name: 'Nequi' },
+      { id: 'pm3', name: 'Daviplata' }
+    ],
+    expenseCategories: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'],
+    orders: [
+      { id: 'o_old', plate: 'OLD-001', price: 15000, createdAt: Date.now() - 45 * 86400000 },
+      { id: 'o_new', plate: 'NEW-002', price: 20000, createdAt: Date.now() }
+    ],
+    expenses: [{ id: 'e1', desc: 'Agua', amount: 8000 }],
+    nextTicketNumber: 99
+  };
+
+  const prep = backup.prepareSanitizedRestore(incoming, {
+    plan: expressPlan,
+    washType: 'solo_motos',
+    currentConfig: { businessName: 'Lavadero Oficial', printerWidth: '58', washType: 'solo_motos' },
+    existingWashers: masterWashers,
+    tenantCode: 'KODIQ-AAA11'
+  });
+
+  assert.equal(prep.ok, true);
+  assert.equal(prep.summary.tenantMismatch, true);
+  assert.equal(prep.nextStatePatch.config.businessName, 'Lavadero Oficial');
+  assert.equal(prep.nextStatePatch.config.printerWidth, '58');
+  assert.equal(prep.nextStatePatch.config.address, 'Calle Nueva');
+  assert.equal(prep.nextStatePatch.services.length, 5);
+  assert.ok(prep.nextStatePatch.services.every(s => s.type === 'moto'));
+  assert.equal(prep.nextStatePatch.paymentMethods.length, 2);
+  assert.equal(prep.nextStatePatch.expenseCategories.length, 5);
+  assert.deepEqual(prep.nextStatePatch.washers, masterWashers);
+  assert.equal(prep.nextStatePatch.orders.length, 2, 'Restore debe conservar historial completo (>7 días)');
+
+  // 3. Rechazar schemaVersion futura
+  const futureRes = backup.prepareSanitizedRestore({ schemaVersion: 99, services: [], orders: [] }, { plan: expressPlan });
+  assert.equal(futureRes.ok, false);
+});
+
+test('v6.6.0 Static Commercial Readiness: PLAN_TIERS.express flags, SW precache, and zero CALI-01', () => {
+  const cfgSrc = fs.readFileSync(path.join(process.cwd(), 'js/config.js'), 'utf8');
+  assert.ok(cfgSrc.includes("WASHQ_APP_VERSION = 'v6.6.0'"));
+  assert.ok(cfgSrc.includes('DEFAULT_TENANTS = []'));
+  assert.equal(cfgSrc.includes('DEFAULT_WASHERS'), false);
+  assert.equal(cfgSrc.includes('CALI-01'), false);
+
+  // Evaluar PLAN_TIERS en contexto aislado para verificar flags exactos
+  const expressBlock = cfgSrc.slice(cfgSrc.indexOf('express: {'), cfgSrc.indexOf('pro: {'));
+  assert.ok(expressBlock.includes('maxDevices: 1'));
+  assert.ok(expressBlock.includes('allowBackup: true'));
+  assert.ok(expressBlock.includes('allowOperarioLogin: false'));
+  assert.ok(expressBlock.includes('allowRoleSwitch: false'));
+  assert.ok(expressBlock.includes('allowCloudSync: false'));
+  assert.ok(expressBlock.includes('allowCajero: false'));
+
+  const proBlock = cfgSrc.slice(cfgSrc.indexOf('pro: {'), cfgSrc.indexOf('elite: {'));
+  assert.ok(proBlock.includes('maxDevices: 3'));
+  assert.ok(proBlock.includes('allowOperarioLogin: true'));
+  assert.ok(proBlock.includes('allowRoleSwitch: true'));
+  assert.ok(proBlock.includes('allowCloudSync: true'));
+
+  const swSrc = fs.readFileSync(path.join(process.cwd(), 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes("CORE_CACHE = 'washq-core-v6.6.0'"));
+  assert.ok(swSrc.includes("'/js/backup.js'"));
+
+  const dataLic = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data/licenses.json'), 'utf8'));
+  assert.equal(dataLic.tenants['CALI-01'], undefined, 'data/licenses.json no debe contener CALI-01');
 });

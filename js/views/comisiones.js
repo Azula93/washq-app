@@ -129,7 +129,7 @@
       if (viewTitle) viewTitle.textContent = 'Liquidación de Operarios';
       if (viewSubtitle) {
         viewSubtitle.textContent = (appState.currentRole === 'admin' && plan.allowWasherEdit === false)
-          ? 'En Plan Básico, la lista de operarios y sus PINs se administran desde la Consola Master de Kodiquett.'
+          ? 'En Plan Básico, la lista de operarios se administra desde la Consola Master de Kodiquett.'
           : 'Cálculo automático de comisiones y control del equipo de trabajo.';
       }
       if (btnNewWasher) btnNewWasher.style.display = canEditWashers ? 'inline-flex' : 'none';
@@ -185,6 +185,52 @@
         if (delWasherBtn) delWasherBtn.addEventListener('click', () => deleteWasher(w.id));
         const toggleWasherBtn = card.querySelector('.btn-washer-toggle');
         if (toggleWasherBtn) toggleWasherBtn.addEventListener('click', () => toggleWasherActive(w.id));
+        grid.appendChild(card);
+      });
+
+      // Comisiones pendientes de operarios retirados (para no perder liquidaciones abiertas)
+      const knownIds = new Set((appState.washers || []).map(w => w.id));
+      const orphanMap = new Map();
+      (appState.orders || []).forEach(o => {
+        if (!o || o.deleted || o.status !== 'entregado' || o.commissionSettledAt || !o.washerId) return;
+        if (knownIds.has(o.washerId)) return;
+        const prev = orphanMap.get(o.washerId) || { id: o.washerId, name: o.washerName || 'Operario retirado', count: 0, total: 0 };
+        prev.count += 1;
+        prev.total += Number(o.commission) || 0;
+        orphanMap.set(o.washerId, prev);
+      });
+      orphanMap.forEach(entry => {
+        const card = document.createElement('div');
+        card.className = 'washer-profile-card';
+        card.style.borderStyle = 'dashed';
+        card.innerHTML = `
+          <div class="washer-card-top">
+            <div style="display:flex; align-items:center; gap:12px;">
+              <div class="washer-avatar-large" style="background:#F1F5F9; color:#64748B;">${escapeHtml((entry.name || '?').charAt(0))}</div>
+              <div>
+                <strong style="font-size: 0.95rem;">${escapeHtml(entry.name)}</strong>
+                <p style="font-size: 0.75rem; color: var(--text-muted);">Operario retirado (saldo pendiente)</p>
+              </div>
+            </div>
+            <span class="washer-status-pill" style="background:#FEF3C7; color:#B45309;">Retirado</span>
+          </div>
+          <div class="washer-stats-row">
+            <div>
+              <span class="caja-stat-label">Vehículos Lavados</span>
+              <div class="table-num">${entry.count}</div>
+            </div>
+            <div>
+              <span class="caja-stat-label">Comisión Pendiente</span>
+              <div class="table-num" style="color: var(--accent-primary);">${formatCOP(entry.total)}</div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn-card-action btn-settle-washer" style="flex: 1;">
+              Pagar Liquidación Pendiente
+            </button>
+          </div>
+        `;
+        card.querySelector('.btn-settle-washer').addEventListener('click', () => settleWasherCommission(entry.id, entry.name, entry.total));
         grid.appendChild(card);
       });
     }

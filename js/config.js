@@ -3,26 +3,11 @@
  * Define los planes de licencia, tenants iniciales, catálogo y estructura base de appState.
  */
 
-const WASHQ_APP_VERSION = 'v6.5.0';
-const WASHQ_BUILD_DATE = '05-Dic-2026';
-const WASHQ_CACHE_ID = 'washq-core-v6.5.0';
+const WASHQ_APP_VERSION = 'v6.6.0';
+const WASHQ_BUILD_DATE = '07-Dic-2026';
+const WASHQ_CACHE_ID = 'washq-core-v6.6.0';
 
-const DEFAULT_TENANTS = [
-      {
-        id: 'cali-express',
-        code: 'CALI-01',
-        orgId: 'CALI-01',
-        name: 'Autolavado Cali Express',
-        city: 'Cali',
-        address: 'Calle 5 # 38-20, Cali - Valle',
-        phone: '317 015 4654',
-        ownerPhone: '315 555 1234',
-        active: true,
-        adminPin: '1234',
-        cajeroPin: '0000',
-        washType: 'mixto'
-      }
-    ];
+const DEFAULT_TENANTS = [];
 
     let tenantsRegistry = [];
     let activeTenant = null;
@@ -39,7 +24,7 @@ const DEFAULT_TENANTS = [
         badge: 'Plan Básico',
         allowMultiSede: false,
         maxTenants: 1,
-        maxDevices: 2,
+        maxDevices: 1,
         maxWashers: 3,
         maxServices: 5,
         maxPaymentMethods: 2,
@@ -47,6 +32,8 @@ const DEFAULT_TENANTS = [
         historyMaxDays: 7,
         allowThermalPrinter: true,
         allowCajero: false,
+        allowOperarioLogin: false,
+        allowRoleSwitch: false,
         allowOverview: false,
         allowBayPerformance: false,
         allowExcelExport: false,
@@ -54,11 +41,11 @@ const DEFAULT_TENANTS = [
         whatsappReducedMode: true,
         allowCloudSync: false,
         allowCustomerFields: false,
-        allowBackup: false,
+        allowBackup: true,
         allowInactivityLock: false,
         allowBusinessNameEdit: false,
         allowWasherEdit: false,
-        description: 'Plan Básico (1 Sede, 2 Equipos, Hasta 3 Operarios y 5 Servicios)'
+        description: 'Plan Básico (1 Sede, 1 Equipo, Hasta 3 Operarios y 5 Servicios)'
       },
       pro: {
         id: 'pro',
@@ -74,6 +61,8 @@ const DEFAULT_TENANTS = [
         historyMaxDays: 0,
         allowThermalPrinter: true,
         allowCajero: true,
+        allowOperarioLogin: true,
+        allowRoleSwitch: true,
         allowOverview: true,
         allowBayPerformance: false,
         allowExcelExport: true,
@@ -101,6 +90,8 @@ const DEFAULT_TENANTS = [
         historyMaxDays: 0,
         allowThermalPrinter: true,
         allowCajero: true,
+        allowOperarioLogin: true,
+        allowRoleSwitch: true,
         allowOverview: true,
         allowBayPerformance: true,
         allowExcelExport: true,
@@ -115,6 +106,20 @@ const DEFAULT_TENANTS = [
         description: 'Plan Full Vitalicio (5 Equipos/Sede, Ilimitado, Rendimiento y Bloqueo)'
       }
     };
+
+    function canSwitchRolesForPlan(plan) {
+      if (!plan) return false;
+      if (plan.allowRoleSwitch === false) return false;
+      return Boolean(plan.allowCajero || plan.allowOperarioLogin);
+    }
+
+    function isRoleAllowedForPlan(roleId, plan) {
+      if (!plan) return roleId === 'admin';
+      if (roleId === 'admin') return true;
+      if (roleId === 'cajero') return Boolean(plan.allowCajero);
+      if (roleId === 'operario') return plan.allowOperarioLogin !== false;
+      return false;
+    }
 
 
 
@@ -142,12 +147,6 @@ const DEFAULT_TENANTS = [
       { id: 's_suv2', type: 'suv', name: 'Lavado Full + Motor SUV', price: 60000, duration: 75, commType: 'porcentaje', commVal: 40 }
     ];
 
-    const DEFAULT_WASHERS = [
-      { id: 'w_1', name: 'Carlos Murillo', phone: '312 456 7890', pin: '1111', active: true },
-      { id: 'w_2', name: 'Andrés Valencia', phone: '318 654 3210', pin: '2222', active: true },
-      { id: 'w_3', name: 'Jhon Alexander Gómez', phone: '310 987 6543', pin: '3333', active: true }
-    ];
-
     const DEFAULT_PAYMENT_METHODS = [
       { id: 'pm_efectivo', name: 'Efectivo', icon: 'efectivo' },
       { id: 'pm_nequi', name: 'Nequi', icon: 'nequi' },
@@ -167,8 +166,8 @@ const DEFAULT_TENANTS = [
     ];
 
     const DEFAULT_ROLES = [
-      { id: 'admin', name: 'Administrador', icon: 'admin', pin: '1234' },
-      { id: 'cajero', name: 'Cajero', icon: 'cajero', pin: '0000' },
+      { id: 'admin', name: 'Administrador', icon: 'admin', pin: '' },
+      { id: 'cajero', name: 'Cajero', icon: 'cajero', pin: '' },
       { id: 'operario', name: 'Operario', icon: 'operario', pin: '' }
     ];
 
@@ -176,7 +175,7 @@ const DEFAULT_TENANTS = [
     let appState = {
       config: { ...DEFAULT_CONFIG },
       services: [...DEFAULT_SERVICES],
-      washers: [...DEFAULT_WASHERS],
+      washers: [],
       paymentMethods: [...DEFAULT_PAYMENT_METHODS],
       expenseCategories: [...DEFAULT_EXPENSE_CATEGORIES],
       roles: [...DEFAULT_ROLES],
