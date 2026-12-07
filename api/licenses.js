@@ -94,11 +94,21 @@ function getEffectiveMaxDevices(tenant) {
   return Number.isFinite(stored) && stored > 0 ? Math.min(stored, planCap) : planCap;
 }
 
+function parseJsonField(val, fallback) {
+  if (Array.isArray(val) || (val && typeof val === 'object')) return val;
+  if (typeof val === 'string' && val.trim()) {
+    try { return JSON.parse(val); } catch (e) {}
+  }
+  return fallback;
+}
+
 function rowToTenant(row) {
   if (!row) return null;
   const plan = ['express', 'pro', 'elite'].includes(row.plan) ? row.plan : 'express';
   const rawWashType = row.wash_type || 'mixto';
   const washType = ['mixto', 'solo_motos', 'solo_carros'].includes(rawWashType) ? rawWashType : 'mixto';
+  const washersConfig = parseJsonField(row.washers_config, []);
+  const history = parseJsonField(row.history, []);
   return {
     code: row.code,
     name: row.name,
@@ -112,11 +122,11 @@ function rowToTenant(row) {
     washType,
     seq: Number(row.seq) || 1,
     maxDevices: getEffectiveMaxDevices({ plan, maxDevices: row.max_devices }),
-    washersConfig: Array.isArray(row.washers_config) ? row.washers_config : [],
-    allowCajeroOrderEdit: row.allow_cajero_order_edit !== false,
+    washersConfig: Array.isArray(washersConfig) ? washersConfig : [],
+    allowCajeroOrderEdit: row.allow_cajero_order_edit !== false && row.allow_cajero_order_edit !== 0,
     firstActivatedAt: row.first_activated_at || null,
     createdAt: row.created_at || new Date().toISOString(),
-    history: Array.isArray(row.history) ? row.history : []
+    history: Array.isArray(history) ? history : []
   };
 }
 
@@ -197,9 +207,125 @@ function rowToDevice(row) {
 }
 
 // ============================================================================
-// REPOSITORIO UNIFICADO (SUPABASE O ARCHIVO LOCAL)
+// REPOSITORIO UNIFICADO (CLOUDFLARE D1, SUPABASE O ARCHIVO LOCAL)
 // ============================================================================
-function createRepository() {
+function createRepository(d1) {
+  if (d1 && typeof d1.prepare === 'function') {
+    return {
+      mode: 'd1',
+
+      async getTenant(code) {
+        const row = await d1.prepare('SELECT * FROM washq_licenses WHERE code = ? LIMIT 1').bind(code).first();
+        return row ? rowToTenant(row) : null;
+      },
+
+      async getAllTenantsMap() {
+        const res = await d1.prepare('SELECT * FROM washq_licenses ORDER BY created_at DESC').all();
+        const rows = (res && Array.isArray(res.results)) ? res.results : [];
+        const map = {};
+        rows.forEach(r => {
+          const t = rowToTenant(r);
+          if (t && t.code) map[t.code] = t;
+        });
+        return map;
+      },
+
+      async getTenantsByOrgId(orgId) {
+        const res = await d1.prepare('SELECT * FROM washq_licenses WHERE org_id = ? AND status = ?').bind(orgId, 'active').all();
+        const rows = (res && Array.isArray(res.results)) ? res.results : [];
+        return rows.map(rowToTenant);
+      },
+
+      async insertTenant(tenant) {
+        const r = tenantToRow(tenant);
+        await d1.prepare(
+          `INSERT INTO washq_licenses
+            (code, name, city, owner_phone, plan, status, admin_pin, cajero_pin, org_id, wash_type, seq, max_devices, allow_cajero_order_edit, washers_config, first_activated_at, created_at, history)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          r.code, r.name, r.city, r.owner_phone, r.plan, r.status,
+          r.admin_pin, r.cajero_pin, r.org_id, r.wash_type, r.seq, r.max_devices,
+          r.allow_cajero_order_edit ? 1 : 0,
+          JSON.stringify(r.washers_config || []),
+          r.first_activated_at, r.created_at,
+          JSON.stringify(r.history || [])
+        ).run();
+        const saved = await this.getTenant(r.code);
+        return saved || tenant;
+      },
+
+      async updateTenant(originalCode, tenant) {
+        const r = tenantToRow(tenant);
+        await d1.prepare(
+          `UPDATE washq_licenses
+             SET code = ?, name = ?, city = ?, owner_phone = ?, plan = ?, status = ?,
+                 admin_pin = ?, cajero_pin = ?, org_id = ?, wash_type = ?, seq = ?,
+                 max_devices = ?, allow_cajero_order_edit = ?, washers_config = ?,
+                 first_activated_at = ?, history = ?
+           WHERE code = ?`
+        ).bind(
+          r.code, r.name, r.city, r.owner_phone, r.plan, r.status,
+          r.admin_pin, r.cajero_pin, r.org_id, r.wash_type, r.seq,
+          r.max_devices, r.allow_cajero_order_edit ? 1 : 0,
+          JSON.stringify(r.washers_config || []),
+          r.first_activated_at,
+          JSON.stringify(r.history || []),
+          originalCode
+        ).run();
+        const saved = await this.getTenant(r.code);
+        return saved || tenant;
+      },
+
+      async deleteTenant(code) {
+        await d1.prepare('DELETE FROM washq_devices WHERE tenant_code = ?').bind(code).run();
+        await d1.prepare('DELETE FROM washq_licenses WHERE code = ?').bind(code).run();
+      },
+
+      async listDevices(code) {
+        const res = await d1.prepare('SELECT * FROM washq_devices WHERE tenant_code = ? ORDER BY activated_at ASC').bind(code).all();
+        const rows = (res && Array.isArray(res.results)) ? res.results : [];
+        return rows.map(rowToDevice);
+      },
+
+      async listAllDeviceCounts() {
+        const res = await d1.prepare('SELECT tenant_code, COUNT(*) AS cnt FROM washq_devices GROUP BY tenant_code').all();
+        const rows = (res && Array.isArray(res.results)) ? res.results : [];
+        const counts = {};
+        rows.forEach(r => {
+          if (r && r.tenant_code) counts[r.tenant_code] = Number(r.cnt) || 0;
+        });
+        return counts;
+      },
+
+      async upsertDevice(code, deviceId, deviceLabel) {
+        const now = new Date().toISOString();
+        const newId = typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${code}_${deviceId}_${Date.now()}`;
+        await d1.prepare(
+          `INSERT INTO washq_devices (id, tenant_code, device_id, device_label, activated_at, last_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(tenant_code, device_id) DO UPDATE SET
+             device_label = excluded.device_label,
+             last_seen_at = excluded.last_seen_at`
+        ).bind(newId, code, deviceId, deviceLabel, now, now).run();
+      },
+
+      async revokeDevice(code, deviceId) {
+        await d1.prepare('DELETE FROM washq_devices WHERE tenant_code = ? AND device_id = ?').bind(code, deviceId).run();
+      },
+
+      async hasSyncData(code) {
+        const [m, o, e] = await Promise.all([
+          d1.prepare('SELECT 1 AS ok FROM washq_sync_meta WHERE tenant_code = ? LIMIT 1').bind(code).first(),
+          d1.prepare('SELECT 1 AS ok FROM washq_sync_orders WHERE tenant_code = ? LIMIT 1').bind(code).first(),
+          d1.prepare('SELECT 1 AS ok FROM washq_sync_expenses WHERE tenant_code = ? LIMIT 1').bind(code).first()
+        ]);
+        return Boolean(m || o || e);
+      }
+    };
+  }
+
   const sb = getSupabaseConfig();
 
   if (sb) {
@@ -556,7 +682,7 @@ module.exports = async (req, res) => {
     return res.status(200).end();
   }
 
-  const repo = createRepository();
+  const repo = createRepository(req._d1);
   const masterSecret = (process.env.MASTER_ADMIN_KEY || process.env.master_admin_key || '').trim();
 
   try {

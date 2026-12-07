@@ -1312,3 +1312,171 @@ test('v6.6.0 Static Commercial Readiness: PLAN_TIERS.express flags, SW precache,
   const dataLic = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data/licenses.json'), 'utf8'));
   assert.equal(dataLic.tenants['CALI-01'], undefined, 'data/licenses.json no debe contener CALI-01');
 });
+
+test('Cloudflare D1 adapter: real SQLite schema, licenses CRUD, maxDevices=1, bundle gating, and sync push/pull', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  const schemaSql = fs.readFileSync(path.join(process.cwd(), 'docs/cloudflare_d1_schema.sql'), 'utf8');
+  db.exec(schemaSql);
+
+  // Shim fiel a la API de Cloudflare D1 sobre SQLite real
+  const d1 = {
+    prepare(sql) {
+      let params = [];
+      const stmt = db.prepare(sql);
+      return {
+        bind(...args) {
+          params = args;
+          return this;
+        },
+        async first() {
+          const row = stmt.get(...params);
+          return row === undefined ? null : row;
+        },
+        async all() {
+          return { results: stmt.all(...params) };
+        },
+        async run() {
+          const info = stmt.run(...params);
+          return { success: true, meta: info };
+        }
+      };
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    }
+  };
+
+  try {
+    // 1. Crear sede Básica en D1 con 2 operarios sin PIN
+    let r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: {
+        action: 'createTenant',
+        code: 'CF-BAS-01',
+        name: 'Lavadero Cloudflare Basico',
+        city: 'Cali',
+        plan: 'express',
+        adminPin: '4826',
+        washersConfig: [
+          { id: 'w1', name: 'Luis', active: true },
+          { id: 'w2', name: 'Mario', active: true }
+        ]
+      },
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.tenant.maxDevices, 1);
+
+    // 2. Activar dispositivo 1 -> 200; dispositivo 2 -> 403 MAX_DEVICES_REACHED
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: {},
+      body: { action: 'activateDevice', code: 'CF-BAS-01', deviceId: 'dev_cf_01', deviceLabel: 'PC', adminPin: '4826' },
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.washers.length, 2);
+    const basicTok = r.out.body.signedToken;
+
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: {},
+      body: { action: 'activateDevice', code: 'CF-BAS-01', deviceId: 'dev_cf_02', deviceLabel: 'Cel', adminPin: '4826' },
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 403);
+    assert.equal(r.out.body.errorCode, 'MAX_DEVICES_REACHED');
+
+    // 3. Bundle en D1: Básico -> 403
+    r = makeRes();
+    await bundleHandler({
+      method: 'GET',
+      headers: { 'x-washq-license': basicTok },
+      query: { tier: 'pro' },
+      _d1: d1,
+      _bundles: { pro: '// pro bundle', elite: '// elite bundle' }
+    }, r);
+    assert.equal(r.out.statusCode, 403);
+
+    // 4. Crear sede Turbo en D1, activar, entregar bundle pre-cargado y ejecutar sync push + pull
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'createTenant', code: 'CF-PRO-01', name: 'Lavadero Turbo D1', city: 'Cali', plan: 'pro', adminPin: '7531', cajeroPin: '9513' },
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: {},
+      body: { action: 'activateDevice', code: 'CF-PRO-01', deviceId: 'dev_cf_p1', deviceLabel: 'Caja 1', adminPin: '7531' },
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    const proTok = r.out.body.signedToken;
+
+    r = makeRes();
+    await bundleHandler({
+      method: 'GET',
+      headers: { 'x-washq-license': proTok },
+      query: { tier: 'pro' },
+      _d1: d1,
+      _bundles: { pro: '// pro bundle ok', elite: '// elite bundle' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.text, '// pro bundle ok');
+
+    const tNow = Date.now();
+    r = makeRes();
+    await syncHandler({
+      method: 'POST',
+      headers: { 'x-washq-license': proTok },
+      body: {
+        action: 'push',
+        ops: [
+          { opId: 1, entityType: 'meta', entityId: 'meta', payload: { washers: [{ id: 'w1', name: 'Carlos', active: true }] }, deleted: false, clientUpdatedAt: tNow },
+          { opId: 2, entityType: 'order', entityId: 'ord_d1_1', payload: { id: 'ord_d1_1', plate: 'CFW-100', price: 22000 }, deleted: false, clientUpdatedAt: tNow }
+        ]
+      },
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.deepEqual(r.out.body.ackIds, [1, 2]);
+
+    r = makeRes();
+    await syncHandler({
+      method: 'POST',
+      headers: { 'x-washq-license': proTok },
+      body: { action: 'pull', since: '', limit: 100 },
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.meta.payload.washers[0].name, 'Carlos');
+    assert.equal(r.out.body.orders.length, 1);
+    assert.equal(r.out.body.orders[0].payload.plate, 'CFW-100');
+
+    // 5. GET Master en D1 retorna storageMode = 'd1' y ambos tenants
+    r = makeRes();
+    await licensesHandler({
+      method: 'GET',
+      headers: { authorization: 'Bearer test-master-key' },
+      query: {},
+      _d1: d1
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.storageMode, 'd1');
+    assert.equal(r.out.body.stats.total, 2);
+  } finally {
+    db.close();
+  }
+});

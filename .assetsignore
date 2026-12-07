@@ -1,0 +1,20 @@
+# Archivos privados del servidor y desarrollo excluidos de Cloudflare Static Assets
+api/
+worker/
+data/
+docs/
+scripts/
+node_modules/
+.git/
+.agent/
+.vercel/
+wrangler.toml
+vercel.json
+.vercelignore
+.gitignore
+servidor_local.js
+*.md
+*.bat
+*.sh
+*.sql
+*.log

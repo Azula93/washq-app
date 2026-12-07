@@ -24,12 +24,25 @@ function getAllowedCorsOrigin(req) {
   return '';
 }
 
-async function verifyActiveTenantAndDevice(payload) {
+async function verifyActiveTenantAndDevice(payload, d1) {
   const code = String(payload.code || '').toUpperCase();
   const deviceId = String(payload.deviceId || '').trim();
   if (!deviceId) {
     return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Token sin identificador de dispositivo válido.' };
   }
+
+  if (d1 && typeof d1.prepare === 'function') {
+    const tenant = await d1.prepare('SELECT code, plan, status, seq FROM washq_licenses WHERE code = ? LIMIT 1').bind(code).first();
+    if (!tenant || tenant.status !== 'active') {
+      return { ok: false, status: 403, errorCode: 'TENANT_INACTIVE', error: 'Sede inactiva o no encontrada.' };
+    }
+    const dev = await d1.prepare('SELECT device_id FROM washq_devices WHERE tenant_code = ? AND device_id = ? LIMIT 1').bind(code, deviceId).first();
+    if (!dev) {
+      return { ok: false, status: 403, errorCode: 'DEVICE_REVOKED', error: 'Este equipo fue liberado desde la Consola Master.' };
+    }
+    return { ok: true, currentPlan: tenant.plan || 'express' };
+  }
+
   const cfg = getSupabaseConfig();
 
   if (cfg) {
@@ -76,7 +89,11 @@ async function verifyActiveTenantAndDevice(payload) {
   return { ok: false, status: 403, errorCode: 'TENANT_INACTIVE', error: 'Sede no encontrada en registro local.' };
 }
 
-function readBundleSource(tier) {
+function readBundleSource(tier, preloadedBundles) {
+  if (preloadedBundles && typeof preloadedBundles === 'object') {
+    if (tier === 'pro' && preloadedBundles.pro) return preloadedBundles.pro;
+    if (tier === 'elite' && preloadedBundles.elite) return preloadedBundles.elite;
+  }
   if (tier === 'pro') {
     const xlsxPath = path.join(process.cwd(), 'api', '_bundles', 'xlsx.full.min.js');
     const turboPath = path.join(process.cwd(), 'api', '_bundles', 'turbo-bundle.js');
@@ -125,7 +142,7 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const liveCheck = await verifyActiveTenantAndDevice(verified.payload);
+    const liveCheck = await verifyActiveTenantAndDevice(verified.payload, req._d1);
     if (!liveCheck.ok) {
       return res.status(liveCheck.status).json({
         ok: false,
@@ -141,7 +158,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const jsSource = readBundleSource(tier);
+    const jsSource = readBundleSource(tier, req._bundles);
     if (!jsSource) {
       return res.status(404).json({ ok: false, error: 'Módulo no encontrado.' });
     }
