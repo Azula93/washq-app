@@ -14,8 +14,8 @@ const MAX_WASHERS_BY_PLAN = { express: 3, pro: 5, elite: 999 };
 // Clave pública correspondiente al par ECDSA P-256 (JWK)
 const PUBLIC_KEY_JWK = {
   kty: 'EC',
-  x: 'cz4VZBgjZig0_4Y1d1gvC9bDdDwGKOVqX3dE4sB3enI',
-  y: 'kNhycyjm-URw4xgoEJJaawIBVI433UNkQxJ5g5p1vyc',
+  x: 'CgWmByQjkuFeyUBBfGazS1ZVIKitvvzDTaMY2pwfIJc',
+  y: 'cj8lX1hQlO61NZRyXeVg9iNoUvE_gotcNPgnleEz_6k',
   crv: 'P-256'
 };
 

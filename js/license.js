@@ -6,8 +6,8 @@
 
 const WASHQ_LICENSE_PUB_JWK = {
   kty: 'EC',
-  x: 'cz4VZBgjZig0_4Y1d1gvC9bDdDwGKOVqX3dE4sB3enI',
-  y: 'kNhycyjm-URw4xgoEJJaawIBVI433UNkQxJ5g5p1vyc',
+  x: 'CgWmByQjkuFeyUBBfGazS1ZVIKitvvzDTaMY2pwfIJc',
+  y: 'cj8lX1hQlO61NZRyXeVg9iNoUvE_gotcNPgnleEz_6k',
   crv: 'P-256'
 };
 
