@@ -80,17 +80,7 @@ function openWashqDatabase() {
 
 function idbReqToPromise(req) {
   return new Promise((resolve, reject) => {
-    req.onsuccess = () => {
-      const db = req.result;
-      db.onversionchange = () => {
-        try { db.close(); } catch (e) {}
-        if (washqIdb === db) washqIdb = null;
-      };
-      db.onclose = () => {
-        if (washqIdb === db) washqIdb = null;
-      };
-      resolve(db);
-    };
+    req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }

@@ -1306,7 +1306,7 @@ test('v6.6.0 Static Commercial Readiness: PLAN_TIERS.express flags, SW precache,
   assert.ok(proBlock.includes('allowCloudSync: true'));
 
   const swSrc = fs.readFileSync(path.join(process.cwd(), 'sw.js'), 'utf8');
-  assert.ok(swSrc.includes("CORE_CACHE = 'washq-core-v6.6.0'"));
+  assert.ok(swSrc.includes("CORE_CACHE = 'washq-core-v6.6.1'"));
   assert.ok(swSrc.includes("'/js/backup.js'"));
 
   const dataLic = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data/licenses.json'), 'utf8'));
