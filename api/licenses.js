@@ -1215,7 +1215,8 @@ module.exports = async (req, res) => {
         tenant.ownerPhone = newPhone;
         tenant.status = newStatus;
         tenant.plan = newPlan;
-        tenant.maxDevices = getMaxDevicesForPlan(newPlan);
+        const newMaxDev = getMaxDevicesForPlan(newPlan);
+        tenant.maxDevices = newMaxDev;
         tenant.adminPin = newAdminPin;
         tenant.cajeroPin = newCajeroPin;
         tenant.orgId = targetOrgId;
@@ -1224,6 +1225,17 @@ module.exports = async (req, res) => {
           tenant.allowCajeroOrderEdit = Boolean(body.allowCajeroOrderEdit);
         }
         tenant.seq = (Number(tenant.seq) || 1) + 1;
+
+        // Si hubo downgrade de cupo de dispositivos desde editTenant, revocar equipos excedentes conservando los más recientes
+        const currentDevices = await repo.listDevices(code);
+        if (currentDevices.length > newMaxDev) {
+          const sorted = [...currentDevices].sort((a, b) =>
+            String(b.lastSeenAt || b.activatedAt || '').localeCompare(String(a.lastSeenAt || a.activatedAt || ''))
+          );
+          for (const d of sorted.slice(newMaxDev)) {
+            await repo.revokeDevice(code, d.deviceId);
+          }
+        }
 
         if (!Array.isArray(tenant.history)) tenant.history = [];
         tenant.history.unshift({

@@ -277,9 +277,9 @@
     }
 
     function updatePwaSyncStatus() {
-      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.0';
+      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.1';
       const buildDate = typeof WASHQ_BUILD_DATE !== 'undefined' ? WASHQ_BUILD_DATE : '';
-      const cacheId = typeof WASHQ_CACHE_ID !== 'undefined' ? WASHQ_CACHE_ID : 'washq-core-v6.6.0';
+      const cacheId = typeof WASHQ_CACHE_ID !== 'undefined' ? WASHQ_CACHE_ID : 'washq-core-v6.6.1';
 
       const badgeVer = document.getElementById('badgeAppVersion');
       const lblCurVer = document.getElementById('lblCurrentAppVersion');
@@ -336,7 +336,7 @@
         }
         return;
       }
-      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.0';
+      const version = typeof WASHQ_APP_VERSION !== 'undefined' ? WASHQ_APP_VERSION : 'v6.6.1';
       const confirmed = typeof showConfirmDialog === 'function'
         ? await showConfirmDialog({
             title: '¿Forzar actualización de WashQ?',

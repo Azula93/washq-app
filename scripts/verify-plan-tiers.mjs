@@ -1285,7 +1285,8 @@ test('v6.6.0 Core Offline Backup (js/backup.js): strips secrets, enforces Plan B
 
 test('v6.6.0 Static Commercial Readiness: PLAN_TIERS.express flags, SW precache, and zero CALI-01', () => {
   const cfgSrc = fs.readFileSync(path.join(process.cwd(), 'js/config.js'), 'utf8');
-  assert.ok(cfgSrc.includes("WASHQ_APP_VERSION = 'v6.6.0'"));
+  assert.ok(cfgSrc.includes("WASHQ_APP_VERSION = 'v6.6.1'"));
+  assert.ok(cfgSrc.includes("WASHQ_CACHE_ID = 'washq-core-v6.6.1'"));
   assert.ok(cfgSrc.includes('DEFAULT_TENANTS = []'));
   assert.equal(cfgSrc.includes('DEFAULT_WASHERS'), false);
   assert.equal(cfgSrc.includes('CALI-01'), false);
@@ -1545,4 +1546,77 @@ test('v6.6.1 Audit Fixes: getActivePlan in backup.js, cf-connecting-ip rate-limi
   }, r);
   assert.equal(r.out.statusCode, 429);
   assert.equal(r.out.body.errorCode, 'TOO_MANY_ATTEMPTS');
+});
+
+test('v6.6.1 Express Closure: IDB auto-reconnect, empty paymentMethods fallback, editTenant downgrade device trim, and zero alert() in orders.js', async () => {
+  // 1. IndexedDB auto-reconnect tras onclose (sin split-brain hacia localStorage)
+  const idbSrc = fs.readFileSync(path.join(process.cwd(), 'js/storage-idb.js'), 'utf8');
+  assert.ok(idbSrc.includes('async function ensureIdbOpen()'), 'js/storage-idb.js debe definir ensureIdbOpen()');
+  assert.equal(idbSrc.includes('if (!washqIdbAvailable || !washqIdb) {\n    try {\n      const storageKey'), false, 'enqueueSave no debe desviar a localStorage cuando solo washqIdb es null');
+
+  // 2. backup.js: fallback a defaultPaymentMethods si el JSON trae paymentMethods: [] + rollback RAM
+  const backup = require('../js/backup.js');
+  const prepEmptyPm = backup.prepareSanitizedRestore(
+    { schemaVersion: 1, services: [{ id: 's1', type: 'moto', name: 'Moto', price: 12000 }], orders: [], paymentMethods: [] },
+    {
+      plan: { id: 'express', maxServices: 5, maxPaymentMethods: 2, maxExpenseCategories: 5, allowWasherEdit: false, allowBusinessNameEdit: false },
+      defaultPaymentMethods: [{ id: 'pm_efectivo', name: 'Efectivo', icon: 'efectivo' }]
+    }
+  );
+  assert.equal(prepEmptyPm.ok, true);
+  assert.equal(prepEmptyPm.nextStatePatch.paymentMethods.length, 1);
+  assert.equal(prepEmptyPm.nextStatePatch.paymentMethods[0].id, 'pm_efectivo');
+
+  const backupSrc = fs.readFileSync(path.join(process.cwd(), 'js/backup.js'), 'utf8');
+  assert.ok(backupSrc.includes('appState = prevAppState;'), 'backup.js debe revertir appState en RAM si falla saveToStorage');
+
+  // 3. Cero alert() nativos en js/components/orders.js
+  const ordersSrc = fs.readFileSync(path.join(process.cwd(), 'js/components/orders.js'), 'utf8');
+  assert.equal(/\balert\s*\(/.test(ordersSrc), false, 'orders.js no debe usar alert() nativo');
+
+  // 4. editTenant revoca dispositivos excedentes al hacer downgrade de Turbo (3) a Básico (1)
+  const dataFile = path.join(process.cwd(), 'data', 'licenses.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const prevContent = hadDataFile ? fs.readFileSync(dataFile, 'utf8') : null;
+  const code = 'EDTDWN-' + Date.now();
+  try {
+    let r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'createTenant', code, name: 'Edit Downgrade', city: 'Cali', plan: 'pro', adminPin: '6428', cajeroPin: '2468' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    for (let i = 1; i <= 2; i++) {
+      r = makeRes();
+      await licensesHandler({
+        method: 'POST',
+        headers: {},
+        body: { action: 'activateDevice', code, deviceId: `dev_ed_${i}`, deviceLabel: `Eq ${i}`, adminPin: '6428' }
+      }, r);
+      assert.equal(r.out.statusCode, 200);
+    }
+
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'editTenant', code, name: 'Edit Downgrade', plan: 'express' }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+
+    r = makeRes();
+    await licensesHandler({
+      method: 'POST',
+      headers: { authorization: 'Bearer test-master-key' },
+      body: { action: 'listDevices', code }
+    }, r);
+    assert.equal(r.out.statusCode, 200);
+    assert.equal(r.out.body.maxDevices, 1);
+    assert.equal(r.out.body.devices.length, 1, 'editTenant debe revocar dispositivos excedentes al bajar a express');
+  } finally {
+    if (hadDataFile && prevContent !== null) fs.writeFileSync(dataFile, prevContent, 'utf8');
+    else if (!hadDataFile && fs.existsSync(dataFile)) fs.unlinkSync(dataFile);
+  }
 });

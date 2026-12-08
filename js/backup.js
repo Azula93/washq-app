@@ -172,9 +172,12 @@
     const services = eligibleServices.slice(0, maxServices);
     const trimmedServices = Math.max(0, rawServices.length - services.length);
 
-    // 3. Métodos de pago (tope del plan)
-    const rawPaymentMethods = Array.isArray(parsed.paymentMethods)
+    // 3. Métodos de pago (tope del plan; nunca permitir restaurar con 0 métodos de pago)
+    const sanitizedIncomingPM = Array.isArray(parsed.paymentMethods)
       ? sanitizeObjectList(parsed.paymentMethods, 'pm')
+      : [];
+    const rawPaymentMethods = sanitizedIncomingPM.length > 0
+      ? sanitizedIncomingPM
       : (Array.isArray(ctx.defaultPaymentMethods) ? ctx.defaultPaymentMethods : []);
     const maxPM = Number(plan.maxPaymentMethods) > 0 ? Number(plan.maxPaymentMethods) : rawPaymentMethods.length;
     const paymentMethods = rawPaymentMethods.slice(0, maxPM);
@@ -451,6 +454,7 @@
           ? mergeCloudTombstones(appState.expenses, prep.nextStatePatch.expenses)
           : prep.nextStatePatch.expenses;
 
+        const prevAppState = appState;
         appState = {
           ...base,
           ...prep.nextStatePatch,
@@ -462,6 +466,7 @@
 
         const saveRes = await saveToStorage({ type: 'full', skipSyncQueue: !allowCloudSync });
         if (saveRes && saveRes.ok === false) {
+          appState = prevAppState;
           if (typeof showToast === 'function') {
             showToast('No se pudo guardar la copia restaurada en el dispositivo. Libera espacio e intenta de nuevo.', 'error', 7000);
           }
@@ -514,6 +519,7 @@
     const currentTenantId = activeTenant ? activeTenant.id : appState.tenantId;
     const currentRole = appState.currentRole;
 
+    const prevAppState = appState;
     appState = {
       ...appState,
       config: snap.config || appState.config,
@@ -530,6 +536,7 @@
 
     const saveRes = await saveToStorage({ type: 'full', skipSyncQueue: !allowCloudSync });
     if (saveRes && saveRes.ok === false) {
+      appState = prevAppState;
       if (typeof showToast === 'function') {
         showToast('No se pudo revertir la restauración por un error de almacenamiento.', 'error', 7000);
       }

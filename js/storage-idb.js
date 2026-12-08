@@ -93,10 +93,22 @@ function idbTxDone(tx) {
   });
 }
 
-async function idbGetSystem(key) {
-  if (!washqIdbAvailable || !washqIdb) return null;
+async function ensureIdbOpen() {
+  if (!washqIdbAvailable) return null;
+  if (washqIdb) return washqIdb;
   try {
-    const tx = washqIdb.transaction(['system'], 'readonly');
+    washqIdb = await openWashqDatabase();
+    return washqIdb;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function idbGetSystem(key) {
+  const db = await ensureIdbOpen();
+  if (!db) return null;
+  try {
+    const tx = db.transaction(['system'], 'readonly');
     const row = await idbReqToPromise(tx.objectStore('system').get(key));
     return row ? row.value : null;
   } catch (e) {
@@ -105,9 +117,10 @@ async function idbGetSystem(key) {
 }
 
 async function idbSetSystem(key, value) {
-  if (!washqIdbAvailable || !washqIdb) return false;
+  const db = await ensureIdbOpen();
+  if (!db) return false;
   try {
-    const tx = washqIdb.transaction(['system'], 'readwrite');
+    const tx = db.transaction(['system'], 'readwrite');
     tx.objectStore('system').put({ key, value, updatedAt: Date.now() });
     await idbTxDone(tx);
     return true;
@@ -117,9 +130,10 @@ async function idbSetSystem(key, value) {
 }
 
 async function idbDeleteSystem(key) {
-  if (!washqIdbAvailable || !washqIdb) return false;
+  const db = await ensureIdbOpen();
+  if (!db) return false;
   try {
-    const tx = washqIdb.transaction(['system'], 'readwrite');
+    const tx = db.transaction(['system'], 'readwrite');
     tx.objectStore('system').delete(key);
     await idbTxDone(tx);
     return true;
@@ -358,14 +372,16 @@ async function readTenantWashers(tenantId) {
 }
 
 async function loadTenantSnapshot(tenantId) {
-  if (!tenantId || !washqIdbAvailable || !washqIdb) {
+  if (!tenantId || !washqIdbAvailable) {
     return { found: false };
   }
+  const db = await ensureIdbOpen();
+  if (!db) return { found: false };
 
   await migrateFromLocalStorageIfNeeded(tenantId);
 
   try {
-    const tx = washqIdb.transaction(['meta', 'orders', 'expenses'], 'readonly');
+    const tx = db.transaction(['meta', 'orders', 'expenses'], 'readonly');
     const metaPromise = idbReqToPromise(tx.objectStore('meta').get(tenantId));
     const ordersPromise = idbReqToPromise(tx.objectStore('orders').index('by_tenant').getAll(IDBKeyRange.only(tenantId)));
     const expensesPromise = idbReqToPromise(tx.objectStore('expenses').index('by_tenant').getAll(IDBKeyRange.only(tenantId)));
@@ -403,8 +419,9 @@ function enqueueSave(dirtyHint = { type: 'full' }) {
     ? appState.tenantId
     : (typeof activeTenant !== 'undefined' && activeTenant ? activeTenant.id : 'default');
 
-  // Si IndexedDB no está disponible, caer a localStorage de forma síncrona
-  if (!washqIdbAvailable || !washqIdb) {
+  // Si IndexedDB no está disponible en este navegador, caer a localStorage.
+  // Si washqIdb fue cerrado en segundo plano (onclose), mantener la cola IDB para reconectar abajo sin split-brain.
+  if (!washqIdbAvailable) {
     try {
       const storageKey = 'washq_tenant_' + tenantId + '_db';
       localStorage.setItem(storageKey, JSON.stringify(appState));

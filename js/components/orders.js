@@ -281,7 +281,7 @@
     function submitNewOrder() {
       const plate = document.getElementById('orderPlateInput').value.trim();
       if (!plate || plate.length < 5) {
-        alert('Por favor ingrese una placa válida (ej: ABC-123)');
+        if (typeof showToast === 'function') showToast('Por favor ingrese una placa válida (ej: ABC-123).', 'warning');
         return;
       }
 
