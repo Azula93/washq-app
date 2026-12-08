@@ -28,7 +28,7 @@ if (isLocalhost) {
   });
 } else {
   // Configuración de Producción PWA Offline (Doble Bucket: núcleo vs bundles por plan)
-  const CORE_CACHE = 'washq-core-v6.6.2';
+  const CORE_CACHE = 'washq-core-v6.6.3';
   const BUNDLES_CACHE = 'washq-bundles-v1';
   // Nota: Cloudflare Static Assets redirige /index.html -> / (HTTP 307).
   // Se precachea únicamente '/' (HTTP 200 directo, redirected: false) para evitar ERR_FAILED en Chrome Android offline.
