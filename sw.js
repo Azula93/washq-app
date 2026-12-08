@@ -1,7 +1,7 @@
 /**
  * WashQ / KodiQuett — Service Worker para funcionamiento 100% Offline
  * Permite que el sistema opere en PC, Tablets y Celulares sin conexión a internet.
- * Optimizado para PWA en Android (Samsung Galaxy S26 Ultra) y Chrome.
+ * Optimizado para PWA en Android y Chrome sobre Cloudflare Static Assets.
  */
 
 // ============================================================================
@@ -24,16 +24,16 @@ if (isLocalhost) {
     );
   });
   self.addEventListener('fetch', (event) => {
-    // Pasar directo a la red sin interceptar
     event.respondWith(fetch(event.request));
   });
 } else {
   // Configuración de Producción PWA Offline (Doble Bucket: núcleo vs bundles por plan)
-  const CORE_CACHE = 'washq-core-v6.6.1';
+  const CORE_CACHE = 'washq-core-v6.6.2';
   const BUNDLES_CACHE = 'washq-bundles-v1';
+  // Nota: Cloudflare Static Assets redirige /index.html -> / (HTTP 307).
+  // Se precachea únicamente '/' (HTTP 200 directo, redirected: false) para evitar ERR_FAILED en Chrome Android offline.
   const CORE_ASSETS = [
     '/',
-    '/index.html',
     '/manifest.json',
     '/css/main.css',
     '/js/config.js',
@@ -58,12 +58,35 @@ if (isLocalhost) {
     '/assets/apple-touch-icon.png'
   ];
 
+  // Garantiza que ninguna respuesta guardada o devuelta en navegación tenga redirected === true
+  async function toCleanResponse(response) {
+    if (!response) return response;
+    if (!response.redirected) return response;
+    const body = await response.clone().arrayBuffer();
+    const headers = new Headers(response.headers);
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers
+    });
+  }
+
   self.addEventListener('install', (event) => {
     event.waitUntil(
-      caches.open(CORE_CACHE).then((cache) => {
+      caches.open(CORE_CACHE).then(async (cache) => {
         console.log('⚡ [WashQ PWA] Precargando núcleo modular ' + CORE_CACHE);
-        return Promise.allSettled(
-          CORE_ASSETS.map((url) => cache.add(url).catch((err) => console.warn('[WashQ PWA] No se pudo precargar:', url, err)))
+        await Promise.allSettled(
+          CORE_ASSETS.map(async (url) => {
+            try {
+              const resp = await fetch(url, { cache: 'reload' });
+              if (resp && resp.ok && resp.status === 200) {
+                const clean = await toCleanResponse(resp);
+                await cache.put(url, clean);
+              }
+            } catch (err) {
+              console.warn('[WashQ PWA] No se pudo precargar:', url, err);
+            }
+          })
         );
       }).then(() => self.skipWaiting())
     );
@@ -85,6 +108,31 @@ if (isLocalhost) {
     );
   });
 
+  async function handleNavigationRequest(req) {
+    try {
+      const networkResponse = await fetch(req);
+      if (networkResponse && networkResponse.ok && networkResponse.status === 200) {
+        const clean = await toCleanResponse(networkResponse.clone());
+        const cache = await caches.open(CORE_CACHE);
+        await cache.put('/', clean);
+      }
+      return networkResponse;
+    } catch (e) {
+      // Modo offline / avión: responder siempre con copia local limpia de '/' (sin redirected: true)
+      const cache = await caches.open(CORE_CACHE);
+      const cachedRoot = await cache.match('/', { ignoreSearch: true });
+      if (cachedRoot) return toCleanResponse(cachedRoot);
+      const cachedExact = await cache.match(req, { ignoreSearch: true });
+      if (cachedExact) return toCleanResponse(cachedExact);
+      const anyRoot = await caches.match('/', { ignoreSearch: true });
+      if (anyRoot) return toCleanResponse(anyRoot);
+      return new Response(
+        '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WashQ Sin Conexión</title></head><body style="font-family:system-ui,sans-serif;padding:24px;text-align:center;"><h2>WashQ requiere conexión inicial</h2><p>Conéctate a internet una vez, abre la app unos segundos y luego podrás usarla en modo avión.</p></body></html>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      );
+    }
+  }
+
   self.addEventListener('fetch', (event) => {
     const req = event.request;
     if (req.method !== 'GET') return;
@@ -103,41 +151,32 @@ if (isLocalhost) {
     }
 
     if (req.mode === 'navigate' || req.destination === 'document') {
-      event.respondWith(
-        fetch(req)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              const copy = networkResponse.clone();
-              caches.open(CORE_CACHE).then((cache) => cache.put(req, copy));
-            }
-            return networkResponse;
-          })
-          .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html') || caches.match('/')))
-      );
+      event.respondWith(handleNavigationRequest(req));
       return;
     }
 
     event.respondWith(
-      caches.match(req).then((cachedResponse) => {
+      caches.match(req, { ignoreSearch: true }).then((cachedResponse) => {
         if (cachedResponse) {
-          fetch(req).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              caches.open(CORE_CACHE).then((cache) => cache.put(req, networkResponse));
+          fetch(req).then(async (networkResponse) => {
+            if (networkResponse && networkResponse.status === 200 && networkResponse.type !== 'opaque') {
+              const clean = await toCleanResponse(networkResponse);
+              const cache = await caches.open(CORE_CACHE);
+              await cache.put(req, clean);
             }
           }).catch(() => {});
           return cachedResponse;
         }
 
-        return fetch(req).then((networkResponse) => {
+        return fetch(req).then(async (networkResponse) => {
           if (!networkResponse || networkResponse.status !== 200 || networkResponse.type === 'opaque') {
             return networkResponse;
           }
-          const responseToCache = networkResponse.clone();
-          caches.open(CORE_CACHE).then((cache) => {
-            if (req.url.startsWith('http') || req.url.startsWith('https')) {
-              cache.put(req, responseToCache);
-            }
-          });
+          const clean = await toCleanResponse(networkResponse.clone());
+          const cache = await caches.open(CORE_CACHE);
+          if (req.url.startsWith('http') || req.url.startsWith('https')) {
+            await cache.put(req, clean);
+          }
           return networkResponse;
         }).catch(() => Response.error());
       })

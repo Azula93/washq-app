@@ -1285,8 +1285,8 @@ test('v6.6.0 Core Offline Backup (js/backup.js): strips secrets, enforces Plan B
 
 test('v6.6.0 Static Commercial Readiness: PLAN_TIERS.express flags, SW precache, and zero CALI-01', () => {
   const cfgSrc = fs.readFileSync(path.join(process.cwd(), 'js/config.js'), 'utf8');
-  assert.ok(cfgSrc.includes("WASHQ_APP_VERSION = 'v6.6.1'"));
-  assert.ok(cfgSrc.includes("WASHQ_CACHE_ID = 'washq-core-v6.6.1'"));
+  assert.ok(cfgSrc.includes("WASHQ_APP_VERSION = 'v6.6.2'"));
+  assert.ok(cfgSrc.includes("WASHQ_CACHE_ID = 'washq-core-v6.6.2'"));
   assert.ok(cfgSrc.includes('DEFAULT_TENANTS = []'));
   assert.equal(cfgSrc.includes('DEFAULT_WASHERS'), false);
   assert.equal(cfgSrc.includes('CALI-01'), false);
@@ -1307,8 +1307,12 @@ test('v6.6.0 Static Commercial Readiness: PLAN_TIERS.express flags, SW precache,
   assert.ok(proBlock.includes('allowCloudSync: true'));
 
   const swSrc = fs.readFileSync(path.join(process.cwd(), 'sw.js'), 'utf8');
-  assert.ok(swSrc.includes("CORE_CACHE = 'washq-core-v6.6.1'"));
+  assert.ok(swSrc.includes("CORE_CACHE = 'washq-core-v6.6.2'"));
   assert.ok(swSrc.includes("'/js/backup.js'"));
+  assert.equal(swSrc.includes("'/index.html'"), false, 'sw.js no debe precachear /index.html (Cloudflare devuelve 307 redirected:true)');
+  assert.ok(swSrc.includes('async function toCleanResponse('), 'sw.js debe limpiar respuestas redirected:true');
+  assert.ok(swSrc.includes('async function handleNavigationRequest('), 'sw.js debe resolver navegación offline con async/await');
+  assert.ok(swSrc.includes("ignoreSearch: true"), 'sw.js debe usar ignoreSearch: true en modo offline');
 
   const dataLic = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'data/licenses.json'), 'utf8'));
   assert.equal(dataLic.tenants['CALI-01'], undefined, 'data/licenses.json no debe contener CALI-01');
